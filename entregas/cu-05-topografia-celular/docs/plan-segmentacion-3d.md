@@ -170,6 +170,31 @@ suavizado con σ = 0,15 µm cambia el volumen menos del 2 % y nunca se añaden
 vóxeles fuera de la propuesta. Figuras de revisión regeneradas para
 `canales g10 2` sin los fragmentos 3–5.
 
+Ejemplo con la propuesta guardada de G10:
+
+```bash
+PYTHONPATH=src python -m topografia_celular.cellpose.refinado \
+  --entrada output/datos/10-um/surcos/canales-g10-2/cellpose3d --figura
+```
+
+La salida predeterminada es `refinado-f0.40/`, con las etiquetas refinadas y
+suavizadas, el informe `refinado.json` y la figura si se pide. La fracción
+0,4 es provisional. `--fraccion 0.3`, `--fraccion 0.5` y `--sin-recorte`
+permiten generar las otras variantes en carpetas separadas. El informe conserva
+los identificadores de Cellpose y las incidencias de borde de la propuesta.
+
+Para calcular P1–P99 sobre los volúmenes refinados de una serie, pasar sus
+`refinado.json` al mismo comando con `--serie REFINADO.JSON ... --salida INFORME.JSON`.
+El informe de serie lista las pilas que faltan. Para el análisis definitivo,
+usar una sola variante común a todas las pilas.
+
+**Verificación (1 dic):** con la PSF sintética, ambos extremos se recuperaron
+dentro de un plano en las escalas RAW y G10. El suavizado cambió el volumen
+menos del 0,01 %. En `canales g10 2` quedaron los núcleos 1–2 y se descartaron
+los fragmentos 3–5 (42,56, 31,91 y 35,36 µm³). El suavizado cambió sus volúmenes
+un −0,4 % y un −0,6 %. Ambos conservan la incidencia de contacto con un extremo Z
+de la propuesta.
+
 ### Fase 4 · Calibración mínima y comparación con μSAM (4–5 dic)
 
 **Objetivo:** fijar `cellprob_threshold` y `f` con una referencia pequeña y
@@ -282,7 +307,7 @@ referencias a comandos retirados.
 | 0 · Lector y preparación | [Trello](https://trello.com/c/PBlANcFx) | Hecha el 1 dic: `cellpose/volumen.py`, `--comprobar` lee las 15 carpetas |
 | 1 · Segmentación 3D local | [Trello](https://trello.com/c/sGbTGc5M) | Hecha el 1 dic: `--pila`, `--recorte`, `--desde-flujos`; G10 y G10 2 en `output/datos/10-um/surcos/*/cellpose3d/` |
 | 2 · Pilas completas | [Trello](https://trello.com/c/cTLgEuDb) | Pendiente |
-| 3 · Posproceso | [Trello](https://trello.com/c/9fqIwzAJ) | Pendiente |
+| 3 · Posproceso | [Trello](https://trello.com/c/9fqIwzAJ) | Hecha el 1 dic: `cellpose/refinado.py`, pruebas sintéticas y figura de `canales g10 2` |
 | 4 · Calibración y comparación | [Trello](https://trello.com/c/SyMmqfTc) | Pendiente |
 | 5 · Medidas | [Trello](https://trello.com/c/WaRhva8g) | Pendiente |
 | 6 · Revisión | [Trello](https://trello.com/c/w0Exd1Kx) | Pendiente |

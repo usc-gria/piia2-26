@@ -6,7 +6,8 @@ import numpy as np
 from scipy import ndimage as ndi
 
 
-def comparar(mascara: np.ndarray, espaciado_zyx, sigma_um: float) -> tuple[np.ndarray, dict]:
+def comparar(mascara: np.ndarray, espaciado_zyx, sigma_um: float, *,
+             permitir_vacia: bool = False) -> tuple[np.ndarray, dict]:
     """Suavizar distancias al borde de un objeto, sin rellenar planos ausentes.
 
     La propuesta conserva su carácter experimental: no fuerza una elipse ni
@@ -51,7 +52,7 @@ def comparar(mascara: np.ndarray, espaciado_zyx, sigma_um: float) -> tuple[np.nd
     # Un corte completamente ausente requiere segmentación, no una reparación implícita.
     planos_vacios = ~original.any(axis=(1, 2))
     propuesta[planos_vacios] = False
-    if not propuesta.any():
+    if not propuesta.any() and not permitir_vacia:
         raise ValueError("El suavizado elimina el objeto; reduce sigma.")
 
     voxel = float(np.prod(espaciado))

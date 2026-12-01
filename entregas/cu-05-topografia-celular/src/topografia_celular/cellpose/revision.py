@@ -137,3 +137,62 @@ def dibujar(resultado: ResultadoPila, etiquetas: np.ndarray, datos: Path, destin
     figura.tight_layout()
     figura.savefig(destino, dpi=140)
     plt.close(figura)
+
+
+def dibujar_refinado(senal: np.ndarray, propuesta: np.ndarray, refinadas: np.ndarray,
+                     suavizadas: np.ndarray, informe: dict, destino: Path) -> None:
+    """Mostrar los contornos de las tres máscaras y el área por plano de cada núcleo."""
+    try:
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+        from matplotlib.lines import Line2D
+    except ImportError as error:
+        raise RuntimeError("Las figuras requieren el extra [revision].") from error
+    from scipy import ndimage as ndi
+
+    objetos = [o for o in informe["objetos"] if o["estado"] == "medible"]
+    figura = Figure(figsize=(13, 3.2 * max(1, len(objetos)) + 0.7), layout="constrained")
+    FigureCanvasAgg(figura)
+    figura.suptitle(f"{informe['pila']} · {len(objetos)} núcleos · "
+                    f"{len(informe['objetos']) - len(objetos)} descartados")
+    if not objetos:
+        figura.text(0.5, 0.5, "Sin núcleos medibles", ha="center")
+        figura.savefig(destino, dpi=140)
+        return
+
+    ejes = figura.subplots(len(objetos), 4, squeeze=False)
+    dz, dy, dx = informe["espaciado_trabajo_um_zyx"]
+    versiones = (propuesta, refinadas, suavizadas)
+    estilos = (("#00cae2", "-"), ("#ffae43", "-"), ("#f181ac", "--"))
+    nombres = ("Propuesta", "Refinada", "Suavizada")
+    cajas = ndi.find_objects(propuesta)
+    for fila, objeto in zip(ejes, objetos):
+        etiqueta = objeto["id"]
+        caja = cajas[etiqueta - 1]
+        z, y, x = ndi.center_of_mass(refinadas[caja] == etiqueta)
+        z, y, x = (int(round(c)) + s.start for c, s in zip((z, y, x), caja))
+        region = tuple(slice(max(0, c.start - 4), min(n, c.stop + 4))
+                       for c, n in zip(caja, propuesta.shape))
+        rz, ry, rx = region
+        cortes = ((z, ry, rx), (rz, y, rx), (rz, ry, x))
+        for eje, corte, aspecto, nombre in zip(fila, cortes, (dy / dx, dz / dx, dz / dy), ("XY", "XZ", "YZ")):
+            gris = senal[corte]
+            eje.imshow(gris, cmap="gray", aspect=aspecto, vmin=0, vmax=max(float(gris.max()), 0.1))
+            for etiquetas, (color, linea) in zip(versiones, estilos):
+                mascara = etiquetas[corte] == etiqueta
+                if mascara.any() and min(mascara.shape) >= 2 and not mascara.all():
+                    eje.contour(mascara, levels=[0.5], colors=[color], linestyles=[linea], linewidths=1)
+            eje.set_title(f"ID {etiqueta} · {nombre}")
+            eje.set_axis_off()
+        eje = fila[-1]
+        posiciones = np.arange(rz.start, rz.stop) * dz
+        for etiquetas, (color, linea) in zip(versiones, estilos):
+            areas = (etiquetas[region] == etiqueta).sum(axis=(1, 2)) * dy * dx
+            eje.plot(posiciones, areas, color=color, linestyle=linea)
+        eje.set_title(f"{objeto['volumen_refinado_um3']:.1f} µm³ · "
+                      f"suavizado {objeto['cambio_suavizado_porcentaje']:+.1f} %")
+        eje.set(xlabel="Z (µm)", ylabel="Área (µm²)")
+    leyenda = [Line2D([], [], color=color, linestyle=linea, label=nombre)
+               for (color, linea), nombre in zip(estilos, nombres)]
+    figura.legend(handles=leyenda, loc="outside lower center", ncols=3)
+    figura.savefig(destino, dpi=140)
