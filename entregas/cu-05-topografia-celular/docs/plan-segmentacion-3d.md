@@ -143,6 +143,29 @@ debe dar el mismo resultado que ejecutar la red con ese umbral.
 (igual número de objetos, volúmenes dentro de ±1 %). Las 15 pilas quedan
 procesadas, o con un error documentado.
 
+Ejemplo desde un entorno con Python 3.11 o posterior y acceso al equipo:
+
+```bash
+python -m pip install '.[remoto]'
+python -m topografia_celular.cellpose.volumen --remoto --pila 'control 2 raw'
+```
+
+Por defecto, el ejecutor solicita una L40S y 32 GiB de RAM. Las variables
+`TOPOGRAFIA_GPU` y `TOPOGRAFIA_MEMORIA_GIB` permiten ajustar esos recursos.
+La salida tiene el mismo formato que una ejecución local y su procedencia
+incluye GPU, entorno, duración y máximos de memoria observados. La barra cuenta
+las tres orientaciones, el cálculo de las máscaras y el guardado. Una ejecución
+conservada se puede recalcular con `--desde-flujos`.
+
+**Verificación de paridad (1 dic):** `canales g10 2` dio los mismos cinco
+objetos que la ejecución local. La mayor diferencia relativa de volumen fue
+del 0,025 % y el menor IoU 3D entre máscaras emparejadas fue de 0,99975.
+
+**Primera RAW completa (1 dic):** `control raw`, 130 × 732 × 732
+vóxeles de trabajo, dio 90 propuestas en 8 min 45 s. Se observaron máximos de
+14,4 GiB de RAM del proceso y 1,83 GiB asignados por PyTorch en la GPU.
+Los cinco archivos de salida se recuperaron correctamente.
+
 ### Fase 3 · Posproceso: fragmentos, borde en Z y suavizado (4 dic)
 
 **Objetivo:** convertir la propuesta en máscaras medibles sin añadir vóxeles
@@ -306,7 +329,7 @@ referencias a comandos retirados.
 |---|---|---|
 | 0 · Lector y preparación | [Trello](https://trello.com/c/PBlANcFx) | Hecha el 1 dic: `cellpose/volumen.py`, `--comprobar` lee las 15 carpetas |
 | 1 · Segmentación 3D local | [Trello](https://trello.com/c/sGbTGc5M) | Hecha el 1 dic: `--pila`, `--recorte`, `--desde-flujos`; G10 y G10 2 en `output/datos/10-um/surcos/*/cellpose3d/` |
-| 2 · Pilas completas | [Trello](https://trello.com/c/cTLgEuDb) | Pendiente |
+| 2 · Pilas completas | [Trello](https://trello.com/c/cTLgEuDb) | En curso: paridad G10 y primera RAW completa verificadas; resto del lote en ejecución |
 | 3 · Posproceso | [Trello](https://trello.com/c/9fqIwzAJ) | Hecha el 1 dic: `cellpose/refinado.py`, pruebas sintéticas y figura de `canales g10 2` |
 | 4 · Calibración y comparación | [Trello](https://trello.com/c/SyMmqfTc) | Pendiente |
 | 5 · Medidas | [Trello](https://trello.com/c/WaRhva8g) | Pendiente |

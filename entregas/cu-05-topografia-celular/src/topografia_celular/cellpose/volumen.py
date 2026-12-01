@@ -296,34 +296,62 @@ def guardar(destino: Path, preparado: VolumenPreparado, etiquetas: np.ndarray, d
     return procedencia
 
 
-def segmentar(carpeta: Path, destino: Path, parametros: Parametros3D = Parametros3D(),
-              recorte: tuple[slice, slice, slice] | None = None, resolucion_xy_um: float | None = None,
-              permitir_cpu: bool = False, sesion=None) -> dict:
-    """Leer, preparar, inferir, calcular máscaras y guardar una pila completa o un recorte."""
-    from .modelo import describir_modelo, sesion_modelo
-
+def preparar_segmentacion(carpeta: Path, parametros: Parametros3D,
+                         recorte: tuple[slice, slice, slice] | None = None,
+                         resolucion_xy_um: float | None = None) -> tuple[VolumenPreparado, dict]:
+    """Preparar la entrada y registrar su procedencia en el equipo que tiene los TIFF."""
     pila = leer_pila(carpeta)
     originales = huellas_originales(pila)
-    pila = recortar(pila, recorte)
-    preparado = preparar_volumen(pila, resolucion_xy_um)
-    del pila
-    sesion = sesion or sesion_modelo
-    inicio = time.time()
-    with sesion(Configuracion(modelo=parametros.modelo, permitir_cpu=permitir_cpu)) as (modelo, dispositivo):
-        descripcion_modelo = describir_modelo(modelo, dispositivo)
-        dP, probabilidad = inferir_flujos(modelo, preparado, parametros)
-        segundos_red = time.time() - inicio
-        etiquetas = mascaras_desde_flujos(dP, probabilidad, preparado.espaciado_um_zyx, parametros, dispositivo)
+    preparado = preparar_volumen(recortar(pila, recorte), resolucion_xy_um)
+    dz, dy, _ = preparado.espaciado_um_zyx
     procedencia = {
         "version": 1, "metodo": "cellpose_sam_3d", "estado_revision": "propuesta",
         **preparado.procedencia,
         "recorte_px_nativos_zyx": None if recorte is None else [[c.start, c.stop] for c in recorte],
-        "parametros": asdict(parametros), "anisotropia": preparado.espaciado_um_zyx[0] / preparado.espaciado_um_zyx[1],
-        "modelo": descripcion_modelo, "segundos_red": round(segundos_red, 1),
-        "segundos_total": round(time.time() - inicio, 1), "huellas_originales": originales,
-        "objetos": resumir_objetos(etiquetas, preparado.espaciado_um_zyx),
+        "parametros": asdict(parametros), "anisotropia": dz / dy, "huellas_originales": originales,
     }
-    return guardar(destino, preparado, etiquetas, dP, probabilidad, procedencia)
+    return preparado, procedencia
+
+
+def segmentar_preparado(preparado: VolumenPreparado, destino: Path, parametros: Parametros3D,
+                        procedencia: dict, permitir_cpu: bool = False, sesion=None, *,
+                        mostrar_progreso: bool = False) -> dict:
+    """Inferir, calcular máscaras y guardar una entrada preparada en la rejilla de trabajo."""
+    from .modelo import describir_modelo, sesion_modelo
+    from .progreso import barra_segmentacion
+
+    sesion = sesion or sesion_modelo
+    inicio = time.monotonic()
+    with barra_segmentacion(procedencia["pila"], mostrar_progreso) as avance:
+        with sesion(Configuracion(modelo=parametros.modelo, permitir_cpu=permitir_cpu)) as (modelo, dispositivo):
+            descripcion_modelo = describir_modelo(modelo, dispositivo)
+            dP, probabilidad = inferir_flujos(modelo, preparado, parametros)
+            segundos_red = time.monotonic() - inicio
+            avance(3, "calculando máscaras")
+            etiquetas = mascaras_desde_flujos(dP, probabilidad, preparado.espaciado_um_zyx, parametros, dispositivo)
+        avance(4, "guardando resultados")
+        procedencia = {
+            **procedencia, "modelo": descripcion_modelo, "segundos_red": round(segundos_red, 1),
+            "segundos_total": round(time.monotonic() - inicio, 1),
+            "objetos": resumir_objetos(etiquetas, preparado.espaciado_um_zyx),
+        }
+        resultado = guardar(destino, preparado, etiquetas, dP, probabilidad, procedencia)
+        avance(5, "terminada")
+    return resultado
+
+
+def segmentar(carpeta: Path, destino: Path, parametros: Parametros3D = Parametros3D(),
+              recorte: tuple[slice, slice, slice] | None = None, resolucion_xy_um: float | None = None,
+              permitir_cpu: bool = False, sesion=None, *, remoto: bool = False,
+              mostrar_progreso: bool = False) -> dict:
+    """Preparar y segmentar una pila completa o un recorte."""
+    preparado, procedencia = preparar_segmentacion(carpeta, parametros, recorte, resolucion_xy_um)
+    if remoto:
+        from .remoto import ejecutar_remoto
+
+        return ejecutar_remoto(preparado, destino, parametros, procedencia, mostrar_progreso=mostrar_progreso)
+    return segmentar_preparado(preparado, destino, parametros, procedencia, permitir_cpu, sesion,
+                               mostrar_progreso=mostrar_progreso)
 
 
 def recalcular(origen: Path, destino: Path, parametros: Parametros3D) -> dict:
@@ -374,7 +402,10 @@ def principal(argumentos: list[str] | None = None) -> int:
     interfaz.add_argument("--flow3d-smooth", type=float, default=Parametros3D.flow3D_smooth)
     interfaz.add_argument("--desde-flujos", type=Path, help="Recalcular máscaras desde una ejecución anterior.")
     interfaz.add_argument("--permitir-cpu", action="store_true")
+    interfaz.add_argument("--remoto", action="store_true", help="Ejecutar la segmentación en un equipo remoto.")
     opciones = interfaz.parse_args(argumentos)
+    if opciones.remoto and (not opciones.pila or opciones.comprobar or opciones.desde_flujos or opciones.permitir_cpu):
+        interfaz.error("--remoto requiere --pila y se usa para inferir en GPU.")
     if opciones.comprobar:
         return comprobar(opciones.datos)
     parametros = Parametros3D(umbral_probabilidad=opciones.umbral_probabilidad,
@@ -387,8 +418,10 @@ def principal(argumentos: list[str] | None = None) -> int:
         elif opciones.pila:
             carpeta = opciones.datos / opciones.pila
             salida = opciones.salida or destino_por_defecto(carpeta, SALIDAS) / "cellpose3d"
+            print(f"{carpeta.name}: preparando señal.", flush=True)
             resultado = segmentar(carpeta, salida, parametros, leer_recorte(opciones.recorte),
-                                  opciones.resolucion_xy, opciones.permitir_cpu)
+                                  opciones.resolucion_xy, opciones.permitir_cpu, remoto=opciones.remoto,
+                                  mostrar_progreso=True)
         else:
             interfaz.error("Indica --comprobar, --pila o --desde-flujos.")
     except (ValueError, RuntimeError, OSError) as error:
