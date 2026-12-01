@@ -254,6 +254,14 @@ documentada.
   definitivo de `cellpose/volumen.py` y no comparar con los ensayos del 1 de
   diciembre.
 
+- **Visor de comparación:** el archivo local
+  `output/datos/revision-3d/microsam-cellpose/index.html` permite seleccionar
+  pila y núcleo. Incluye las 50 máscaras μSAM admitidas de las nueve pilas
+  con anotaciones, emparejadas por solapamiento con las propuestas del lote.
+  Muestra superficies, áreas por plano y cortes XY y XZ. Para abrirlo fuera
+  del proyecto hay que conservar la carpeta completa, incluidos sus archivos
+  auxiliares.
+
 **Aceptación:** parámetros elegidos escritos en el ADR (sección Decisión) y en
 `Configuracion`. Tabla `output/datos/comparacion-microsam-cellpose.csv` y figura.
 
