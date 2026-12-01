@@ -166,6 +166,15 @@ vóxeles de trabajo, dio 90 propuestas en 8 min 45 s. Se observaron máximos de
 14,4 GiB de RAM del proceso y 1,83 GiB asignados por PyTorch en la GPU.
 Los cinco archivos de salida se recuperaron correctamente.
 
+**Lote completo (2 dic):** las 15 pilas quedaron procesadas y se verificaron
+las huellas, la forma de los TIFF y las dimensiones de los flujos. El lote
+contiene 2.677 propuestas: 288 en RAW, 25 en G10 y 2.364 en HDF.
+
+En la ejecución definitiva de `canales g10 2` con H200, los dos núcleos
+conservados difirieron como máximo un 0,12 % en volumen frente a la propuesta
+local, y un 0,06 % tras el refinado provisional. El fragmento 3 pasó de 42,56
+a 43,27 µm³ (1,67 %); queda descartado por el filtro de 150 µm³.
+
 ### Fase 3 · Posproceso: fragmentos, borde en Z y suavizado (4 dic)
 
 **Objetivo:** convertir la propuesta en máscaras medibles sin añadir vóxeles
@@ -329,7 +338,7 @@ referencias a comandos retirados.
 |---|---|---|
 | 0 · Lector y preparación | [Trello](https://trello.com/c/PBlANcFx) | Hecha el 1 dic: `cellpose/volumen.py`, `--comprobar` lee las 15 carpetas |
 | 1 · Segmentación 3D local | [Trello](https://trello.com/c/sGbTGc5M) | Hecha el 1 dic: `--pila`, `--recorte`, `--desde-flujos`; G10 y G10 2 en `output/datos/10-um/surcos/*/cellpose3d/` |
-| 2 · Pilas completas | [Trello](https://trello.com/c/cTLgEuDb) | En curso: paridad G10 y primera RAW completa verificadas; lote pendiente de repetir |
+| 2 · Pilas completas | [Trello](https://trello.com/c/cTLgEuDb) | Hecha el 2 dic: 15 pilas verificadas y control de paridad de G10 documentado |
 | 3 · Posproceso | [Trello](https://trello.com/c/9fqIwzAJ) | Hecha el 1 dic: `cellpose/refinado.py`, pruebas sintéticas y figura de `canales g10 2` |
 | 4 · Calibración y comparación | [Trello](https://trello.com/c/SyMmqfTc) | Pendiente |
 | 5 · Medidas | [Trello](https://trello.com/c/WaRhva8g) | Pendiente |
