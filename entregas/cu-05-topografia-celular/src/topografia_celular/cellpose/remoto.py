@@ -10,6 +10,7 @@ import warnings
 import tifffile
 
 from ..datos.archivos import guardar_json, verificar
+from .progreso import VARIABLE_PROGRESO, salida_progreso
 from .volumen import Parametros3D, VolumenPreparado
 
 ARCHIVOS_RESULTADO = ("entrada.tif", "exclusion.tif", "etiquetas-propuesta.tif", "flujos.npz", "procedencia.json")
@@ -74,7 +75,9 @@ def ejecutar_remoto(preparado: VolumenPreparado, destino: Path, parametros: Para
     archivos = modal.Volume.from_name("topografia-cellpose-resultados", create_if_missing=True)
     ejecucion = uuid4().hex
 
-    @app.function(image=imagen, gpu=gpu, memory=memoria * 1024, cpu=2, timeout=1800,
+    entorno = {VARIABLE_PROGRESO: "1"} if os.environ.get(VARIABLE_PROGRESO) == "1" else {}
+
+    @app.function(image=imagen, gpu=gpu, memory=memoria * 1024, cpu=2, timeout=1800, env=entorno,
                   volumes={PESOS: pesos, EJECUCIONES: archivos}, serialized=True, include_source=False)
     def segmentar_pila(identificador: str, opciones: dict, metadatos: dict, barra: bool) -> dict:
         from topografia_celular.cellpose.remoto import _segmentar_en_equipo
@@ -103,7 +106,7 @@ def ejecutar_remoto(preparado: VolumenPreparado, destino: Path, parametros: Para
             local = carpeta / "salida"
             local.mkdir()
             with tqdm(ARCHIVOS_RESULTADO, desc="Recuperando resultados", unit="archivo",
-                      disable=not mostrar_progreso) as pendientes:
+                      disable=not mostrar_progreso, file=salida_progreso()) as pendientes:
                 for nombre in pendientes:
                     pendientes.set_postfix_str(nombre)
                     with (local / nombre).open("wb") as archivo:

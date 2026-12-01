@@ -2,7 +2,28 @@
 
 from contextlib import contextmanager
 import logging
+import os
+import sys
 from threading import get_ident
+
+
+VARIABLE_PROGRESO = "TOPOGRAFIA_PROGRESO_EN_LINEAS"
+
+
+class SalidaPorLineas:
+    """Terminar cada actualización para que otro proceso pueda leerla al instante."""
+
+    def write(self, texto: str) -> None:
+        linea = texto.strip("\r\n")
+        if linea:
+            sys.stderr.write(linea + "\n")
+
+    def flush(self) -> None:
+        sys.stderr.flush()
+
+
+def salida_progreso() -> SalidaPorLineas | None:
+    return SalidaPorLineas() if os.environ.get(VARIABLE_PROGRESO) == "1" else None
 
 
 @contextmanager
@@ -19,7 +40,7 @@ def barra_segmentacion(nombre: str, mostrar: bool):
     hilo = get_ident()
     pasos = {"YX": 0, "ZY": 1, "ZX": 2}
     formato = "{desc}: {percentage:3.0f}%|{bar}| {n_fmt}/{total_fmt} [{elapsed}{postfix}]"
-    with tqdm(total=5, desc=nombre, dynamic_ncols=True, bar_format=formato) as barra:
+    with tqdm(total=5, desc=nombre, dynamic_ncols=True, bar_format=formato, file=salida_progreso()) as barra:
         def actualizar(paso, etapa):
             barra.set_postfix_str(etapa, refresh=False)
             if paso <= barra.n or not barra.update(paso - barra.n):
