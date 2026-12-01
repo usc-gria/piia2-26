@@ -329,7 +329,7 @@ referencias a comandos retirados.
 |---|---|---|
 | 0 · Lector y preparación | [Trello](https://trello.com/c/PBlANcFx) | Hecha el 1 dic: `cellpose/volumen.py`, `--comprobar` lee las 15 carpetas |
 | 1 · Segmentación 3D local | [Trello](https://trello.com/c/sGbTGc5M) | Hecha el 1 dic: `--pila`, `--recorte`, `--desde-flujos`; G10 y G10 2 en `output/datos/10-um/surcos/*/cellpose3d/` |
-| 2 · Pilas completas | [Trello](https://trello.com/c/cTLgEuDb) | En curso: paridad G10 y primera RAW completa verificadas; resto del lote en ejecución |
+| 2 · Pilas completas | [Trello](https://trello.com/c/cTLgEuDb) | En curso: paridad G10 y primera RAW completa verificadas; lote pendiente de repetir |
 | 3 · Posproceso | [Trello](https://trello.com/c/9fqIwzAJ) | Hecha el 1 dic: `cellpose/refinado.py`, pruebas sintéticas y figura de `canales g10 2` |
 | 4 · Calibración y comparación | [Trello](https://trello.com/c/SyMmqfTc) | Pendiente |
 | 5 · Medidas | [Trello](https://trello.com/c/WaRhva8g) | Pendiente |
