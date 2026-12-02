@@ -20,3 +20,6 @@ auditar-pilas = "topografia_celular.datos.auditoria:principal"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"topografia_celular.cellpose" = ["recorte_web/*"]

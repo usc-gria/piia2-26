@@ -46,10 +46,39 @@ class PruebasRefinado(unittest.TestCase):
         self.assertEqual(fragmento["estado"], "descartado_fragmento")
         self.assertEqual(nucleo["componentes_tras_umbral"], 2)
         self.assertEqual(nucleo["n_planos"], 2)
-        self.assertTrue({"varias_componentes", "toca_borde_xy", "toca_extremo_z",
+        self.assertTrue({"toca_borde_xy", "toca_extremo_z",
                          "menos_de_3_planos", "forma_de_cilindro"} <= set(nucleo["incidencias"]))
+        # Varias componentes se registra pero no cuenta como incidencia.
+        self.assertNotIn("varias_componentes", nucleo["incidencias"])
+        self.assertEqual(nucleo["analisis"], "excluido")
+        self.assertEqual(fragmento["analisis"], "excluido")
         self.assertEqual(refinada.sum(), 4 * 2 * 12 * 12)
         self.assertTrue((refinada[:2, 5:7, 5:7] == 4).all())
+
+    def test_admision(self):
+        """Un núcleo centrado se admite; una lámina fina se excluye y un exceso en Z pide revisión."""
+        escala = (1.0, 0.25, 0.25)
+        z, y, x = np.ogrid[-12:13, -40:41, -40:41]
+        nucleo = (z / 4.0) ** 2 + (y * 0.25 / 6) ** 2 + (x * 0.25 / 6) ** 2 <= 1
+        etiquetas = nucleo.astype(np.uint16)
+        lamina = np.zeros_like(etiquetas)
+        lamina[11:13, 5:75, 2:4] = 2                     # 2 µm × 0,5 µm de sección, 17 µm de largo
+        etiquetas[lamina > 0] = 2
+        senal = ndi.gaussian_filter((etiquetas > 0).astype(np.float32), (0.8, 1, 1))
+        parametros = ParametrosRefinado(fraccion_intensidad=None, volumen_minimo_um3=1)
+
+        _, _, informe = refinar(etiquetas, senal, escala, parametros)
+        filas = {o["id"]: o for o in informe}
+
+        self.assertEqual(filas[1]["analisis"], "admitido", filas[1]["incidencias"])
+        self.assertGreater(filas[1]["solidez"], 0.8)
+        self.assertIn("eje_menor_insuficiente", filas[2]["incidencias"])
+        self.assertEqual(filas[2]["analisis"], "excluido")
+
+        estricto = ParametrosRefinado(fraccion_intensidad=None, volumen_minimo_um3=1, razon_exceso_z=1.0)
+        _, _, informe = refinar(etiquetas, senal, escala, estricto)
+        self.assertEqual(informe[0]["analisis"], "revisar")
+        self.assertIn("exceso_z_sobre_fwhm", informe[0]["incidencias"])
 
     def test_limite_del_suavizado(self):
         """El suavizado libre cerraría un túnel fuera de la propuesta del objeto."""
@@ -81,6 +110,7 @@ class PruebasRefinado(unittest.TestCase):
 
         informes = [informe("canales g10", [150, 300]), informe("control 1", [400, 900])]
         resultado = resumir_serie(informes)
+        self.assertEqual([o["analisis"] for o in resultado["objetos"] if o["id"] == 1][0], "revisar")
 
         np.testing.assert_allclose(resultado["percentiles_volumen_um3"], [154.5, 885])
         self.assertEqual(resultado["n_medibles"], 4)
@@ -110,6 +140,25 @@ class PruebasRefinado(unittest.TestCase):
                 mascara = tifffile.imread(salida / archivo)
                 self.assertEqual(set(np.unique(mascara)), {0, 6})
                 self.assertTrue(np.all((mascara == 0) | (mascara == etiquetas)))
+            self.assertEqual(resultado["resumen_analisis"]["admitido"] + resultado["resumen_analisis"]["revisar"], 1)
+            self.assertIsNone(resultado["pila_no_apta"])
             with self.assertRaises(ValueError):
                 ejecutar(origen)
             np.testing.assert_array_equal(tifffile.imread(origen / "etiquetas-propuesta.tif"), etiquetas)
+
+
+class PruebasPilaNoApta(unittest.TestCase):
+    def test_pila_no_apta(self):
+        """Todos los objetos de una pila marcada como no apta quedan excluidos con el motivo."""
+        etiquetas = np.zeros((6, 12, 12), dtype=np.uint16)
+        etiquetas[1:5, 2:10, 2:10] = 3
+        preparado = VolumenPreparado((etiquetas > 0).astype(np.float32), np.zeros((12, 12), bool), (1, 1, 1), {})
+        procedencia = {"pila": "30 um HDF 2", "carpeta": "30 um HDF 2", "recorte_px_nativos_zyx": None,
+                       "espaciado_trabajo_um_zyx": (1, 1, 1)}
+        with tempfile.TemporaryDirectory() as temporal:
+            origen = Path(temporal) / "cellpose3d"
+            guardar(origen, preparado, etiquetas, np.empty(0), np.empty(0), procedencia)
+            resultado = ejecutar(origen, parametros=ParametrosRefinado(volumen_minimo_um3=1))
+        self.assertTrue(resultado["pila_no_apta"])
+        self.assertEqual({o["analisis"] for o in resultado["objetos"]}, {"excluido"})
+        self.assertIn("pila_no_apta", resultado["objetos"][0]["incidencias"])

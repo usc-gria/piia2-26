@@ -38,6 +38,13 @@ SERIES = {
 }
 
 
+# Pilas que se segmentan pero no se usan para medir, con el motivo que se registra en cada objeto.
+PILAS_NO_APTAS = {
+    "30 um HDF 2": ("El canal DAPI está dominado por una lámina continua que sigue los surcos "
+                    "(probable autofluorescencia del scaffold); las propuestas no son núcleos."),
+}
+
+
 @dataclass
 class PilaLeida:
     """Señal nativa de una pila, sin normalizar ni reducir."""

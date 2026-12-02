@@ -282,6 +282,27 @@ documentada.
 **Aceptación:** parámetros elegidos escritos en el ADR (sección Decisión) y en
 `Configuracion`. Tabla `output/datos/comparacion-microsam-cellpose.csv` y figura.
 
+**Recorte manual en Z (2 dic).** Para fijar los extremos de cada núcleo a mano:
+
+```bash
+PYTHONPATH=src python -m topografia_celular.cellpose.recorte --preparar
+```
+
+Genera `output/datos/revision-3d/recorte-z/index.html` con los núcleos admitidos
+o por revisar del refinado 0,5 (504 en 13 pilas). Por núcleo muestra XZ, YZ,
+XY y el perfil de intensidad en Z. Un clic mueve el límite más cercano;
+`↑/↓` y `Mayús+↑/↓` ajustan el último y el primer plano, `Intro` acepta y
+`D` descarta. Las decisiones se guardan en el navegador y se exportan con
+«Descargar recortes.json». Después:
+
+```bash
+PYTHONPATH=src python -m topografia_celular.cellpose.recorte --aplicar recortes.json
+```
+
+Escribe `cellpose3d/recorte-manual-f0.50/` con las máscaras recortadas y el
+volumen antes y después de cada núcleo. Solo quita planos; si el refinado
+cambia después de preparar la página, se rechaza el archivo.
+
 ### Fase 5 · Medidas por núcleo (6 dic)
 
 Una tabla por pila (`medidas.csv`) y otra por serie, con:
@@ -364,7 +385,7 @@ referencias a comandos retirados.
 | 0 · Lector y preparación | [Trello](https://trello.com/c/PBlANcFx) | Hecha el 1 dic: `cellpose/volumen.py`, `--comprobar` lee las 15 carpetas |
 | 1 · Segmentación 3D local | [Trello](https://trello.com/c/sGbTGc5M) | Hecha el 1 dic: `--pila`, `--recorte`, `--desde-flujos`; G10 y G10 2 en `output/datos/10-um/surcos/*/cellpose3d/` |
 | 2 · Pilas completas | [Trello](https://trello.com/c/cTLgEuDb) | Hecha el 2 dic: 15 pilas verificadas y control de paridad de G10 documentado |
-| 3 · Posproceso | [Trello](https://trello.com/c/9fqIwzAJ) | Hecha el 1 dic: `cellpose/refinado.py`, pruebas sintéticas y figura de `canales g10 2` |
+| 3 · Posproceso | [Trello](https://trello.com/c/9fqIwzAJ) | Hecha. Admisión automática (2 dic): 493 admitidos, 11 por revisar y 2.173 excluidos; `30 um HDF 2` no apta |
 | 4 · Calibración y comparación | [Trello](https://trello.com/c/SyMmqfTc) | En curso: fracción provisional 0,5 aplicada a las 15 pilas (`refinado-f0.50`); 0,4 como sensibilidad |
 | 5 · Medidas | [Trello](https://trello.com/c/WaRhva8g) | Pendiente |
 | 6 · Revisión | [Trello](https://trello.com/c/w0Exd1Kx) | Pendiente |

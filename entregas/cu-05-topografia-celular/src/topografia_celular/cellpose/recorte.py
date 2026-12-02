@@ -1,0 +1,213 @@
+"""Recorte manual de los planos Z de cada núcleo refinado.
+
+`--preparar` genera una página local que muestra, por núcleo, los cortes XZ e
+YZ con la máscara refinada y su perfil de intensidad. La persona que revisa
+fija el primer y el último plano con núcleo visible (o descarta el núcleo) y
+descarga `recortes.json`. `--aplicar` lee ese archivo y quita de las máscaras
+los planos fuera de esos límites. Nunca añade vóxeles: solo recorta.
+"""
+
+from base64 import b64encode
+from io import BytesIO
+from pathlib import Path
+import argparse
+import json
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+
+import numpy as np
+from scipy import ndimage as ndi
+import tifffile
+
+from ..configuracion import SALIDAS
+from ..datos.archivos import guardar_json, huella, verificar
+from .volumen import _tif
+
+VARIANTE = "refinado-f0.50"
+WEB = Path(__file__).resolve().parent / "recorte_web"
+DESTINO = SALIDAS / "datos" / "revision-3d" / "recorte-z"
+MARGEN_XY_PX = 10
+MARGEN_Z_PLANOS = 5
+
+
+def _png(gris: np.ndarray) -> str:
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.fromarray(gris).save(buffer, format="PNG", optimize=True)
+    return "data:image/png;base64," + b64encode(buffer.getvalue()).decode()
+
+
+def _contorno(mascara: np.ndarray) -> str:
+    """Capa RGBA transparente con el borde de la máscara."""
+    from PIL import Image
+
+    rgba = np.zeros((*mascara.shape, 4), dtype=np.uint8)
+    rgba[mascara & ~ndi.binary_erosion(mascara)] = (65, 143, 247, 255)
+    buffer = BytesIO()
+    Image.fromarray(rgba, "RGBA").save(buffer, format="PNG", optimize=True)
+    return "data:image/png;base64," + b64encode(buffer.getvalue()).decode()
+
+
+def carpetas_cellpose(salidas: Path = SALIDAS) -> list[Path]:
+    return sorted(p.parent for p in (salidas / "datos").glob("*/*/*/cellpose3d/procedencia.json"))
+
+
+def preparar_pila(cellpose3d: Path, variante: str = VARIANTE) -> dict | None:
+    """Imágenes y metadatos de los núcleos admitidos o por revisar de una pila."""
+    carpeta = cellpose3d / variante
+    informe = json.loads((carpeta / "refinado.json").read_text(encoding="utf-8"))
+    if informe.get("pila_no_apta"):
+        return None
+    verificar(carpeta, informe["archivos"])
+    procedencia = json.loads((cellpose3d / "procedencia.json").read_text(encoding="utf-8"))
+    dz, dy, dx = procedencia["espaciado_trabajo_um_zyx"]
+    senal = tifffile.memmap(cellpose3d / "entrada.tif", mode="r")
+    etiquetas = tifffile.imread(carpeta / "etiquetas-refinadas.tif")
+    cajas = ndi.find_objects(etiquetas)
+    nucleos = []
+    for o in informe["objetos"]:
+        if o.get("analisis") not in ("admitido", "revisar"):
+            continue
+        caja = cajas[o["id"] - 1]
+        z0, z1 = o["z_refinado"]
+        zr = slice(max(0, z0 - MARGEN_Z_PLANOS), min(etiquetas.shape[0], z1 + 1 + MARGEN_Z_PLANOS))
+        yr = slice(max(0, caja[1].start - MARGEN_XY_PX), min(etiquetas.shape[1], caja[1].stop + MARGEN_XY_PX))
+        xr = slice(max(0, caja[2].start - MARGEN_XY_PX), min(etiquetas.shape[2], caja[2].stop + MARGEN_XY_PX))
+        mascara = etiquetas[zr, yr, xr] == o["id"]
+        sub = np.asarray(senal[zr, yr, xr], dtype=np.float32)
+        bajo, alto = np.percentile(sub, (1, 99.8))
+        gris = (np.clip((sub - bajo) / max(alto - bajo, 1), 0, 1) * 255).astype(np.uint8)
+        _, cy, cx = (int(round(v)) for v in ndi.center_of_mass(mascara))
+        cz = int(np.argmax(mascara.sum(axis=(1, 2))))
+        huella_xy = mascara.any(axis=0)
+        perfil = sub[:, huella_xy].mean(axis=1)
+        # Z hacia arriba: la primera fila de la imagen es el plano más alto.
+        nucleos.append({
+            "id": o["id"], "analisis": o["analisis"], "incidencias": o["incidencias"],
+            "z_refinado": [z0, z1], "z_ventana": [zr.start, zr.stop - 1],
+            "volumen_um3": round(o["volumen_refinado_um3"], 1),
+            "fwhm_z_um": None if o.get("fwhm_z_um") is None else round(o["fwhm_z_um"], 2),
+            "perfil": [round(float(v), 1) for v in perfil],
+            "xz": _png(gris[::-1, cy, :]), "xz_mascara": _contorno(mascara[::-1, cy, :]),
+            "yz": _png(gris[::-1, :, cx]), "yz_mascara": _contorno(mascara[::-1, :, cx]),
+            "xy": _png(gris[cz]), "xy_mascara": _contorno(mascara[cz]), "xy_z": zr.start + cz,
+        })
+    return {"pila": informe["pila"], "carpeta": procedencia["carpeta"], "serie": informe.get("serie"),
+            "variante": variante, "espaciado_um_zyx": [dz, dy, dx], "n_planos": int(etiquetas.shape[0]),
+            "refinado": str(carpeta.resolve()), "sha256_refinado": huella(carpeta / "refinado.json"),
+            "nucleos": nucleos}
+
+
+def preparar(destino: Path = DESTINO, variante: str = VARIANTE, salidas: Path = SALIDAS) -> list[dict]:
+    """Escribir la página y un archivo de datos por pila; sustituye solo los archivos generados."""
+    destino.mkdir(parents=True, exist_ok=True)
+    (destino / "pilas").mkdir(exist_ok=True)
+    catalogo = []
+    for cellpose3d in carpetas_cellpose(salidas):
+        if not (cellpose3d / variante / "refinado.json").is_file():
+            continue
+        datos = preparar_pila(cellpose3d, variante)
+        if datos is None or not datos["nucleos"]:
+            continue
+        nombre = cellpose3d.parent.name
+        (destino / "pilas" / f"{nombre}.js").write_text(
+            "window.datosPila=" + json.dumps(datos, ensure_ascii=False, separators=(",", ":")) + ";\n",
+            encoding="utf-8")
+        catalogo.append({"pila": datos["pila"], "serie": datos["serie"], "archivo": f"pilas/{nombre}.js",
+                         "n": len(datos["nucleos"])})
+        print(f"{datos['pila']}: {len(datos['nucleos'])} núcleos", flush=True)
+    (destino / "catalogo.js").write_text(
+        "window.catalogo=" + json.dumps(catalogo, ensure_ascii=False) + ";\n", encoding="utf-8")
+    for archivo in ("index.html", "recorte.js"):
+        shutil.copyfile(WEB / archivo, destino / archivo)
+    return catalogo
+
+
+def aplicar_limites(etiquetas: np.ndarray, decisiones: dict[int, dict]) -> np.ndarray:
+    """Quitar los planos fuera de [z_inicio, z_fin] o el objeto entero si se descartó."""
+    resultado = etiquetas.copy()
+    for identificador, decision in decisiones.items():
+        objeto = resultado == identificador
+        if decision["estado"] == "descartado":
+            resultado[objeto] = 0
+            continue
+        z0, z1 = int(decision["z_inicio"]), int(decision["z_fin"])
+        if not 0 <= z0 <= z1 < etiquetas.shape[0]:
+            raise ValueError(f"Límites Z inválidos para el núcleo {identificador}: {z0}–{z1}.")
+        fuera = np.ones(etiquetas.shape[0], bool)
+        fuera[z0:z1 + 1] = False
+        objeto[~fuera] = False
+        resultado[objeto] = 0
+    return resultado
+
+
+def aplicar(recortes: Path, salidas: Path = SALIDAS) -> list[dict]:
+    """Escribir `recorte-manual-<variante>/` junto a cada refinado revisado."""
+    registro = json.loads(recortes.read_text(encoding="utf-8"))
+    resultados = []
+    for pila, datos in registro["pilas"].items():
+        carpeta = Path(datos["refinado"])
+        informe = json.loads((carpeta / "refinado.json").read_text(encoding="utf-8"))
+        if huella(carpeta / "refinado.json") != datos["sha256_refinado"]:
+            raise ValueError(f"{pila}: el refinado ha cambiado desde que se prepararon los recortes.")
+        verificar(carpeta, informe["archivos"])
+        decisiones = {int(k): v for k, v in datos["nucleos"].items() if v["estado"] in ("ajustado", "descartado")}
+        espaciado = np.asarray(informe["espaciado_trabajo_um_zyx"], float)
+        voxel = float(np.prod(espaciado))
+        salida = carpeta.parent / f"recorte-manual-{carpeta.name.removeprefix('refinado-')}"
+        if salida.exists() and any(salida.iterdir()):
+            raise ValueError(f"La salida {salida} está ocupada; usa una carpeta nueva.")
+        filas = {o["id"]: o for o in informe["objetos"]}
+        resumen = []
+        with TemporaryDirectory(prefix=".recorte-", dir=carpeta.parent) as temporal:
+            destino = Path(temporal) / "resultado"
+            destino.mkdir()
+            for nombre in ("etiquetas-refinadas.tif", "etiquetas-suavizadas.tif"):
+                etiquetas = tifffile.imread(carpeta / nombre)
+                recortadas = aplicar_limites(etiquetas, decisiones)
+                _tif(destino / nombre, recortadas)
+                if nombre == "etiquetas-refinadas.tif":
+                    volumenes = ndi.sum_labels(recortadas > 0, recortadas, index=list(decisiones)) if decisiones else []
+            for (identificador, decision), voxeles in zip(decisiones.items(), volumenes):
+                resumen.append({"id": identificador, **decision,
+                                "volumen_antes_um3": filas[identificador]["volumen_refinado_um3"],
+                                "volumen_despues_um3": float(voxeles) * voxel})
+            resultado = {"metodo": "recorte_manual_z", "pila": pila, "refinado": str(carpeta),
+                         "sha256_refinado": datos["sha256_refinado"], "revisor": registro.get("revisor"),
+                         "fecha": registro.get("fecha"), "nucleos": resumen,
+                         "sin_revisar": sorted(set(int(k) for k in datos["nucleos"]) - set(decisiones)),
+                         "archivos": {n: huella(destino / n) for n in
+                                      ("etiquetas-refinadas.tif", "etiquetas-suavizadas.tif")}}
+            guardar_json(destino / "recorte.json", resultado)
+            destino.rename(salida)
+        resultados.append(resultado)
+        print(f"{pila}: {sum(d['estado'] == 'ajustado' for d in decisiones.values())} ajustados, "
+              f"{sum(d['estado'] == 'descartado' for d in decisiones.values())} descartados → {salida}")
+    return resultados
+
+
+def principal(argumentos: list[str] | None = None) -> int:
+    interfaz = argparse.ArgumentParser(description="Recorte manual de los planos Z de cada núcleo.")
+    modo = interfaz.add_mutually_exclusive_group(required=True)
+    modo.add_argument("--preparar", action="store_true", help="Generar la página de recorte.")
+    modo.add_argument("--aplicar", type=Path, metavar="RECORTES.JSON", help="Aplicar los recortes descargados.")
+    interfaz.add_argument("--variante", default=VARIANTE)
+    interfaz.add_argument("--destino", type=Path, default=DESTINO)
+    opciones = interfaz.parse_args(argumentos)
+    try:
+        if opciones.preparar:
+            catalogo = preparar(opciones.destino, opciones.variante)
+            print(f"{sum(c['n'] for c in catalogo)} núcleos en {len(catalogo)} pilas · "
+                  f"abrir {opciones.destino / 'index.html'}")
+        else:
+            aplicar(opciones.aplicar)
+    except (ValueError, KeyError, OSError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(principal())

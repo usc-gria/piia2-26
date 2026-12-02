@@ -20,7 +20,8 @@ import tifffile
 
 from ..datos.archivos import guardar_json, huella, verificar
 from ..medicion.suavizado import comparar
-from .volumen import SERIES, _tif
+from ..medicion.geometria import geometria
+from .volumen import PILAS_NO_APTAS, SERIES, _tif
 
 
 @dataclass(frozen=True)
@@ -31,7 +32,9 @@ class ParametrosRefinado:
     percentil_referencia: float = 90.0
     sigma_suavizado_um: float = 0.15
     relleno_sospechoso: float = 0.85
-    exceso_z_um: float = 6.0
+    razon_exceso_z: float = 2.0          # extensión en Z / FWHM; en el lote el P95 no pasa de 1,92
+    solidez_minima: float = 0.6          # volumen / envolvente convexa; los núcleos RAW y G10 superan 0,7
+    eje_menor_minimo_um: float = 2.5     # por debajo, lámina o fragmento (los núcleos miden ≥ 3 µm)
 
     def __post_init__(self):
         sigmas = np.asarray(self.sigma_senal_um_zyx)
@@ -44,8 +47,10 @@ class ParametrosRefinado:
         if (not np.isfinite(self.volumen_minimo_um3) or self.volumen_minimo_um3 < 0
                 or not 0 <= self.percentil_referencia <= 100
                 or not 0 < self.relleno_sospechoso <= 1
-                or not np.isfinite(self.exceso_z_um) or self.exceso_z_um < 0):
-            raise ValueError("Los límites de volumen, percentil, relleno o exceso en Z son inválidos.")
+                or not np.isfinite(self.razon_exceso_z) or self.razon_exceso_z < 1
+                or not 0 <= self.solidez_minima <= 1
+                or not np.isfinite(self.eje_menor_minimo_um) or self.eje_menor_minimo_um < 0):
+            raise ValueError("Los límites de volumen, percentil, relleno, exceso en Z o forma son inválidos.")
 
 
 def anchura_media_altura(perfil: np.ndarray, paso_um: float) -> float | None:
@@ -93,6 +98,35 @@ def recortar_por_intensidad(objeto: np.ndarray, senal: np.ndarray, espaciado,
     return conservado, {**datos, "componentes_tras_umbral": n}
 
 
+# Incidencias que sacan un objeto del análisis y las que solo piden revisarlo.
+EXCLUYENTES = ("toca_borde_xy", "toca_extremo_z", "eje_menor_insuficiente", "sin_senal",
+               "volumen_inferior_al_minimo", "pila_no_apta")
+REVISABLES = ("menos_de_3_planos", "forma_de_cilindro", "perfil_z_sin_media_altura",
+              "exceso_z_sobre_fwhm", "forma_poco_convexa", "volumen_fuera_p1_p99_serie", "suavizado_vacio")
+
+
+def admision(fila: dict) -> str:
+    """Estado para el análisis: excluido, revisar o admitido (antes de la revisión visual)."""
+    incidencias = set(fila.get("incidencias", ()))
+    if fila.get("estado") != "medible" or incidencias & set(EXCLUYENTES):
+        return "excluido"
+    return "revisar" if incidencias & set(REVISABLES) else "admitido"
+
+
+def forma(objeto: np.ndarray, espaciado: np.ndarray) -> tuple[float, float | None]:
+    """Eje menor del elipsoide equivalente y solidez (volumen / envolvente convexa)."""
+    from scipy.spatial import ConvexHull, QhullError
+
+    coordenadas = np.argwhere(objeto).astype(float)
+    eje_menor = geometria(coordenadas, espaciado, np.zeros(3))["eje_c_um"]
+    superficie = np.argwhere(objeto & ~ndi.binary_erosion(objeto)) * espaciado
+    try:
+        solidez = float(len(coordenadas) * np.prod(espaciado) / ConvexHull(superficie).volume)
+    except (QhullError, ValueError, ZeroDivisionError):
+        solidez = None
+    return float(eje_menor), solidez
+
+
 def refinar(etiquetas: np.ndarray, senal: np.ndarray, espaciado,
             parametros: ParametrosRefinado = ParametrosRefinado()) -> tuple[np.ndarray, np.ndarray, list[dict]]:
     """Devolver dos máscaras contenidas por ID en la propuesta y un informe por objeto."""
@@ -116,10 +150,12 @@ def refinar(etiquetas: np.ndarray, senal: np.ndarray, espaciado,
         incidencias = []
         if any(caja[e].start == 0 or caja[e].stop == etiquetas.shape[e] for e in (1, 2)):
             incidencias.append("toca_borde_xy")
-        if caja[0].start == 0 or caja[0].stop == etiquetas.shape[0]:
-            incidencias.append("toca_extremo_z")
+        # Que la propuesta llegue al primer o último plano suele ser la cola emborronada:
+        # se registra aquí y se decide con la máscara refinada (más abajo).
+        propuesta_en_extremo = caja[0].start == 0 or caja[0].stop == etiquetas.shape[0]
         fila = {"id": i, "volumen_propuesta_um3": volumen, "incidencias": incidencias,
-                "z_propuesta": [caja[0].start, caja[0].stop - 1]}
+                "z_propuesta": [caja[0].start, caja[0].stop - 1],
+                "propuesta_toca_extremo_z": propuesta_en_extremo}
         informe.append(fila)
         if volumen < parametros.volumen_minimo_um3:
             fila["estado"] = "descartado_fragmento"
@@ -138,9 +174,8 @@ def refinar(etiquetas: np.ndarray, senal: np.ndarray, espaciado,
         if not np.isfinite(sub_senal).all():
             raise ValueError(f"La señal cerca del objeto {i} contiene valores no finitos.")
         objeto, datos = recortar_por_intensidad(propuesta, sub_senal, espaciado, parametros)
+        # Varias componentes tras el umbral es lo habitual con nucléolos y colas: se registra, no es incidencia.
         fila.update(datos)
-        if datos["componentes_tras_umbral"] > 1:
-            incidencias.append("varias_componentes")
         if not objeto.any():
             fila["estado"] = "descartado_sin_senal"
             incidencias.append("sin_senal")
@@ -161,18 +196,28 @@ def refinar(etiquetas: np.ndarray, senal: np.ndarray, espaciado,
         z0, z1 = (int(z + region[0].start) for z in planos[[0, -1]])
         extension = float((z1 - z0 + 1) * espaciado[0])
         relleno = n_refinado / (int(areas.max()) * (z1 - z0 + 1))
+        if z0 == 0 or z1 == etiquetas.shape[0] - 1:
+            incidencias.append("toca_extremo_z")   # el núcleo refinado puede estar truncado
         if n_planos < 3:
             incidencias.append("menos_de_3_planos")
         if relleno > parametros.relleno_sospechoso:
             incidencias.append("forma_de_cilindro")
         if fwhm is None:
             incidencias.append("perfil_z_sin_media_altura")
-        elif extension - fwhm > parametros.exceso_z_um:
+        elif extension / fwhm > parametros.razon_exceso_z:
             incidencias.append("exceso_z_sobre_fwhm")
+        eje_menor, solidez = forma(objeto, espaciado)
+        if eje_menor < parametros.eje_menor_minimo_um:
+            incidencias.append("eje_menor_insuficiente")
+        if solidez is not None and solidez < parametros.solidez_minima:
+            incidencias.append("forma_poco_convexa")
         fila.update(estado="medible", z_refinado=[z0, z1], n_planos=n_planos,
+                    eje_menor_um=eje_menor, solidez=solidez,
                     volumen_refinado_um3=n_refinado * voxel, volumen_suavizado_um3=n_suave * voxel,
                     cambio_suavizado_porcentaje=100 * (n_suave - n_refinado) / n_refinado,
                     extension_z_um=extension, relleno=relleno)
+    for fila in informe:
+        fila["analisis"] = admision(fila)
     return refinadas, suavizadas, informe
 
 
@@ -190,12 +235,15 @@ def resumir_serie(informes: list[dict]) -> dict:
         raise ValueError("Selecciona una variante con los mismos parámetros por pila completa.")
     objetos = [{**o, "pila": i["pila"], "incidencias": list(o["incidencias"])}
                for i in informes for o in i["objetos"]]
-    volumenes = [o["volumen_refinado_um3"] for o in objetos if o["estado"] == "medible"]
+    # Los percentiles se calculan sin los objetos ya excluidos (bordes, láminas, pilas no aptas).
+    volumenes = [o["volumen_refinado_um3"] for o in objetos if admision(o) != "excluido"]
     limites = np.percentile(volumenes, [1, 99]).tolist() if volumenes else None
     if limites is not None:
         for objeto in objetos:
-            if objeto["estado"] == "medible" and not limites[0] <= objeto["volumen_refinado_um3"] <= limites[1]:
+            if admision(objeto) != "excluido" and not limites[0] <= objeto["volumen_refinado_um3"] <= limites[1]:
                 objeto["incidencias"].append("volumen_fuera_p1_p99_serie")
+    for objeto in objetos:
+        objeto["analisis"] = admision(objeto)
     return {"serie": serie, "pilas": sorted(pilas), "pilas_sin_informe": sorted(esperadas - pilas),
             "parametros": informes[0]["parametros"], "n_medibles": len(volumenes),
             "percentiles_volumen_um3": limites, "objetos": objetos}
@@ -219,12 +267,19 @@ def ejecutar(entrada: Path, salida: Path | None = None,
     espaciado = procedencia["espaciado_trabajo_um_zyx"]
     refinadas, suavizadas, informe = refinar(etiquetas, senal, espaciado, parametros)
     carpeta = procedencia["carpeta"]
+    if carpeta in PILAS_NO_APTAS:
+        for fila in informe:
+            fila["incidencias"].append("pila_no_apta")
+            fila["analisis"] = admision(fila)
     resultado = {
         "metodo": "refinado_cellpose_3d", "pila": procedencia["pila"], "carpeta": carpeta,
         "serie": SERIES.get(carpeta, (None, None))[0], "estado_revision": "pendiente",
         "recorte_px_nativos_zyx": procedencia["recorte_px_nativos_zyx"],
         "propuesta": {"carpeta": str(entrada.resolve()), "sha256_procedencia": huella(ruta_procedencia)},
-        "espaciado_trabajo_um_zyx": espaciado, "parametros": asdict(parametros), "objetos": informe,
+        "espaciado_trabajo_um_zyx": espaciado, "parametros": asdict(parametros),
+        "pila_no_apta": PILAS_NO_APTAS.get(carpeta),
+        "resumen_analisis": {e: sum(o["analisis"] == e for o in informe) for e in ("admitido", "revisar", "excluido")},
+        "objetos": informe,
     }
     salida.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".refinado-", dir=salida.parent) as temporal:
@@ -280,13 +335,14 @@ def principal(argumentos: list[str] | None = None) -> int:
     except (ValueError, KeyError, OSError, MemoryError, RuntimeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
+    print(f"{resultado['pila']}: " + ", ".join(f"{n} {e}" for e, n in resultado["resumen_analisis"].items()))
     for o in resultado["objetos"]:
         if o["estado"] != "medible":
             print(f"  id {o['id']:3d}  {o['estado']}  ({o['volumen_propuesta_um3']:.2f} µm³)")
             continue
         print(f"  id {o['id']:3d}  {o['volumen_propuesta_um3']:8.1f} → {o['volumen_refinado_um3']:8.1f} µm³ "
               f"(suav. {o['cambio_suavizado_porcentaje']:+.1f} %)  z {o['z_propuesta']} → {o['z_refinado']}  "
-              f"FWHM {o['fwhm_z_um'] if o['fwhm_z_um'] is None else round(o['fwhm_z_um'], 1)} µm  {','.join(o['incidencias'])}")
+              f"FWHM {o['fwhm_z_um'] if o['fwhm_z_um'] is None else round(o['fwhm_z_um'], 1)} µm  [{o['analisis']}] {','.join(o['incidencias'])}")
     return 0
 
 

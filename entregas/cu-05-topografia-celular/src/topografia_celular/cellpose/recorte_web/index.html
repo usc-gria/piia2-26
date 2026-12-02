@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recorte en Z</title>
+<style>
+:root { --ink:#222326; --muted:#5e6168; --paper:#f8f8f5; --line:#ddded9; --blue:#418ff7; --amber:#e3a008;
+        --ok:#1f8a4c; --bad:#c0392b; }
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); background:var(--paper); font:15px/1.5 system-ui,sans-serif; }
+main { width:min(1280px,100%); margin:auto; padding:18px 16px 40px; }
+h1 { font-size:24px; margin:0 0 10px; }
+h2 { font-size:17px; margin:0; }
+p { margin:0; color:var(--muted); }
+nav, .card { background:white; border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+label { font-size:13px; font-weight:650; display:inline-flex; align-items:center; gap:6px; }
+select,button,input[type=number] { padding:6px 10px; min-height:36px; border:1px solid #bec3c5; border-radius:7px;
+  background:white; color:var(--ink); font:inherit; }
+input[type=number] { width:5.5rem; }
+button { cursor:pointer; }
+button.principal { background:var(--ink); color:white; border-color:var(--ink); }
+button:focus-visible,select:focus-visible,input:focus-visible { outline:2px solid #276bcd; outline-offset:2px; }
+#progreso { color:var(--muted); font-variant-numeric:tabular-nums; }
+.zona { display:grid; grid-template-columns:220px minmax(0,1fr); gap:12px; margin-top:12px; }
+#lista { max-height:640px; overflow:auto; padding:4px; }
+#lista button { display:flex; justify-content:space-between; width:100%; min-height:30px; margin:2px 0; padding:3px 8px;
+  border:1px solid transparent; background:none; text-align:left; font-variant-numeric:tabular-nums; }
+#lista button.activo { border-color:var(--blue); background:#eaf2fe; }
+.chip { font-size:12px; padding:0 7px; border-radius:99px; background:#eceee9; color:var(--muted); }
+.chip.ajustado { background:#dff3e6; color:var(--ok); }
+.chip.descartado { background:#fbe3e0; color:var(--bad); }
+.chip.revisar { background:#fdf1d6; color:#8a5a00; }
+.cabecera { display:flex; flex-wrap:wrap; gap:6px 16px; align-items:baseline; }
+.vistas { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-start; margin-top:10px; }
+.vista { display:grid; gap:4px; justify-items:start; }
+.vista b { font-size:13px; }
+.lienzo { position:relative; background:#111; border-radius:4px; cursor:crosshair; }
+.lienzo img, .lienzo canvas { position:absolute; inset:0; width:100%; height:100%; image-rendering:pixelated; }
+.lienzo img + img { opacity:.55; }
+body.sin-mascara .lienzo img + img { display:none; }
+.controles { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin-top:12px; }
+.ayuda { font-size:13px; margin-top:8px; }
+kbd { font:12px ui-monospace,monospace; border:1px solid #c9ccce; border-bottom-width:2px; border-radius:4px; padding:0 4px; background:#fafafa; }
+@media (max-width:760px) { .zona { grid-template-columns:1fr; } #lista { max-height:200px; } }
+</style>
+<script src="catalogo.js"></script>
+</head>
+<body>
+<main>
+<h1>Recorte manual en Z</h1>
+<nav>
+  <label>Pila <select id="pila"></select></label>
+  <span id="progreso"></span>
+  <span style="flex:1"></span>
+  <button id="descargar" class="principal" type="button">Descargar recortes.json</button>
+  <label><input id="ver-mascara" type="checkbox" checked> Mostrar máscara</label>
+  <label><span>Importar</span><input id="importar" type="file" accept="application/json"></label>
+</nav>
+<p class="ayuda">Haz clic en un corte o en el perfil para mover el límite más cercano. <kbd>↑</kbd>/<kbd>↓</kbd> último plano,
+<kbd>Mayús</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> primer plano, <kbd>Intro</kbd> aceptar y siguiente, <kbd>D</kbd> descartar,
+<kbd>R</kbd> restablecer, <kbd>M</kbd> mostrar u ocultar la máscara, <kbd>←</kbd>/<kbd>→</kbd> navegar. Las decisiones se guardan en este navegador; descarga el JSON al terminar.</p>
+<div class="zona">
+  <section class="card"><div id="lista"></div></section>
+  <section class="card">
+    <div class="cabecera"><h2 id="titulo"></h2><span id="detalle"></span></div>
+    <p id="incidencias"></p>
+    <div class="vistas">
+      <div class="vista"><b>XZ</b><div class="lienzo" id="xz"><img alt="Corte XZ"><img alt=""><canvas></canvas></div></div>
+      <div class="vista"><b>YZ</b><div class="lienzo" id="yz"><img alt="Corte YZ"><img alt=""><canvas></canvas></div></div>
+      <div class="vista"><b>Perfil de intensidad</b><div class="lienzo" id="perfil" style="background:white;border:1px solid var(--line)"><canvas></canvas></div></div>
+      <div class="vista"><b id="xy-titulo">XY</b><div class="lienzo" id="xy" style="cursor:default"><img alt="Corte XY"><img alt=""></div></div>
+    </div>
+    <div class="controles">
+      <label>Primer plano <input id="z-inicio" type="number" step="1"></label>
+      <label>Último plano <input id="z-fin" type="number" step="1"></label>
+      <span id="grosor"></span>
+      <span style="flex:1"></span>
+      <button id="restablecer" type="button">Restablecer</button>
+      <button id="descartar" type="button">Descartar núcleo</button>
+      <button id="aceptar" class="principal" type="button">Aceptar y siguiente</button>
+    </div>
+  </section>
+</div>
+</main>
+<script src="recorte.js"></script>
+</body>
+</html>
