@@ -61,14 +61,27 @@ kbd { font:12px ui-monospace,monospace; border:1px solid #c9ccce; border-bottom-
 <p class="ayuda">Haz clic en un corte o en el perfil para mover el límite más cercano. <kbd>↑</kbd>/<kbd>↓</kbd> último plano,
 <kbd>Mayús</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> primer plano, <kbd>Intro</kbd> aceptar y siguiente, <kbd>D</kbd> descartar,
 <kbd>R</kbd> restablecer, <kbd>M</kbd> mostrar u ocultar la máscara, <kbd>←</kbd>/<kbd>→</kbd> navegar. Las decisiones se guardan en este navegador; descarga el JSON al terminar.</p>
+<details class="card" style="margin-top:10px" open>
+<summary><b>Cómo decidir</b></summary>
+<p>Las vistas laterales muestran el núcleo entero de perfil (proyección de máximos), con Z hacia arriba.
+Lo que queda <b>entre las dos líneas naranjas se conserva</b>; lo sombreado se quita. Al abrir un núcleo,
+las líneas están donde lo dejó el refinado 0,5.</p>
+<p>· Mira dónde acaba el núcleo <b>con textura y borde nítido</b> (manchas de cromatina, contorno definido).
+Por encima y por debajo suele haber un <b>halo difuso sin textura</b>: es emborronamiento del microscopio.
+Si queda dentro de las líneas, haz clic a la altura donde termina el núcleo nítido y la línea más cercana salta ahí.</p>
+<p>· Si las líneas ya están bien, pulsa <b>Aceptar</b> (o <kbd>Intro</kbd>). Ante la duda, acepta: se queda el refinado.
+El perfil de la derecha ayuda: la línea de puntos marca la mitad del brillo máximo.</p>
+<p>· <b>Descartar</b> solo si no es un núcleo, son dos núcleos pegados o la máscara en XY está claramente mal.
+La herramienta solo recorta: si ves núcleo fuera de las líneas, acéptalo y anótalo aparte.</p>
+</details>
 <div class="zona">
   <section class="card"><div id="lista"></div></section>
   <section class="card">
     <div class="cabecera"><h2 id="titulo"></h2><span id="detalle"></span></div>
     <p id="incidencias"></p>
     <div class="vistas">
-      <div class="vista"><b>XZ</b><div class="lienzo" id="xz"><img alt="Corte XZ"><img alt=""><canvas></canvas></div></div>
-      <div class="vista"><b>YZ</b><div class="lienzo" id="yz"><img alt="Corte YZ"><img alt=""><canvas></canvas></div></div>
+      <div class="vista"><b>Lateral XZ</b><div class="lienzo" id="xz"><img alt="Corte XZ"><img alt=""><canvas></canvas></div></div>
+      <div class="vista"><b>Lateral YZ</b><div class="lienzo" id="yz"><img alt="Corte YZ"><img alt=""><canvas></canvas></div></div>
       <div class="vista"><b>Perfil de intensidad</b><div class="lienzo" id="perfil" style="background:white;border:1px solid var(--line)"><canvas></canvas></div></div>
       <div class="vista"><b id="xy-titulo">XY</b><div class="lienzo" id="xy" style="cursor:default"><img alt="Corte XY"><img alt=""></div></div>
     </div>

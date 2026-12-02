@@ -79,8 +79,11 @@ def preparar_pila(cellpose3d: Path, variante: str = VARIANTE) -> dict | None:
         sub = np.asarray(senal[zr, yr, xr], dtype=np.float32)
         bajo, alto = np.percentile(sub, (1, 99.8))
         gris = (np.clip((sub - bajo) / max(alto - bajo, 1), 0, 1) * 255).astype(np.uint8)
-        _, cy, cx = (int(round(v)) for v in ndi.center_of_mass(mascara))
         cz = int(np.argmax(mascara.sum(axis=(1, 2))))
+        # Proyección de máximos sobre la huella del núcleo: muestra toda su extensión
+        # en Z, también la de partes inclinadas que no pasan por el centro.
+        dentro = np.where(mascara.any(axis=0), gris, 0)
+        proy_xz, proy_yz = dentro.max(axis=1), dentro.max(axis=2)
         huella_xy = mascara.any(axis=0)
         perfil = sub[:, huella_xy].mean(axis=1)
         # Z hacia arriba: la primera fila de la imagen es el plano más alto.
@@ -90,8 +93,8 @@ def preparar_pila(cellpose3d: Path, variante: str = VARIANTE) -> dict | None:
             "volumen_um3": round(o["volumen_refinado_um3"], 1),
             "fwhm_z_um": None if o.get("fwhm_z_um") is None else round(o["fwhm_z_um"], 2),
             "perfil": [round(float(v), 1) for v in perfil],
-            "xz": _png(gris[::-1, cy, :]), "xz_mascara": _contorno(mascara[::-1, cy, :]),
-            "yz": _png(gris[::-1, :, cx]), "yz_mascara": _contorno(mascara[::-1, :, cx]),
+            "xz": _png(proy_xz[::-1]), "xz_mascara": _contorno(mascara.any(axis=1)[::-1]),
+            "yz": _png(proy_yz[::-1]), "yz_mascara": _contorno(mascara.any(axis=2)[::-1]),
             "xy": _png(gris[cz]), "xy_mascara": _contorno(mascara[cz]), "xy_z": zr.start + cz,
         })
     return {"pila": informe["pila"], "carpeta": procedencia["carpeta"], "serie": informe.get("serie"),
