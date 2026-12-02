@@ -229,6 +229,23 @@ de la propuesta.
 
 ### Fase 4 · Calibración mínima y comparación con μSAM (4–5 dic)
 
+**Decisión provisional (2 dic):** se adopta la fracción **0,5**, elegida al revisar
+los cortes XZ en el visor `output/datos/revision-3d/microsam-cellpose/`. Está
+aplicada a las 15 pilas en `cellpose3d/refinado-f0.50/`, con `refinado-f0.40/`
+como sensibilidad.
+
+- En las pilas RAW completas, la proporción de volumen surcos/control apenas
+  cambia entre 0,4 y 0,5 (1,56 frente a 1,57). El volumen absoluto baja un
+  15–30 % frente a la propuesta sin refinar.
+- Las paradas negativas de las sesiones μSAM **no** sirven como referencia
+  de dónde termina el núcleo: eran marcas para detener la propagación.
+- La anchura a media altura del perfil en Z (unos 8 µm en los controles RAW)
+  queda como referencia orientativa frente a los 11–12 µm de extensión con 0,5.
+- Una alternativa probada es separar ejes: XY con 0,4 y extremos en Z donde el
+  perfil del núcleo baja del 40 % de su máximo. Queda pendiente de una
+  referencia manual adecuada; los ensayos están en
+  `tmp/experimentos/calibracion-fraccion-2026-12-02/`.
+
 **Objetivo:** fijar `cellprob_threshold` y `f` con una referencia pequeña y
 documentada.
 
@@ -348,7 +365,7 @@ referencias a comandos retirados.
 | 1 · Segmentación 3D local | [Trello](https://trello.com/c/sGbTGc5M) | Hecha el 1 dic: `--pila`, `--recorte`, `--desde-flujos`; G10 y G10 2 en `output/datos/10-um/surcos/*/cellpose3d/` |
 | 2 · Pilas completas | [Trello](https://trello.com/c/cTLgEuDb) | Hecha el 2 dic: 15 pilas verificadas y control de paridad de G10 documentado |
 | 3 · Posproceso | [Trello](https://trello.com/c/9fqIwzAJ) | Hecha el 1 dic: `cellpose/refinado.py`, pruebas sintéticas y figura de `canales g10 2` |
-| 4 · Calibración y comparación | [Trello](https://trello.com/c/SyMmqfTc) | Pendiente |
+| 4 · Calibración y comparación | [Trello](https://trello.com/c/SyMmqfTc) | En curso: fracción provisional 0,5 aplicada a las 15 pilas (`refinado-f0.50`); 0,4 como sensibilidad |
 | 5 · Medidas | [Trello](https://trello.com/c/WaRhva8g) | Pendiente |
 | 6 · Revisión | [Trello](https://trello.com/c/w0Exd1Kx) | Pendiente |
 | 7 · Integración | [Trello](https://trello.com/c/LYfruOib) | Pendiente |
