@@ -150,13 +150,36 @@ function clic(evento) {
   fijar(cerca, z);
 }
 
+// Tras decidir, ir al siguiente pendiente de la pila; si no queda ninguno, a la siguiente pila.
+function siguiente() {
+  const e = estadoPila();
+  const pendiente = datos.nucleos.findIndex((n, k) => k > indice && !e.nucleos[n.id]);
+  if (pendiente >= 0) return mostrar(pendiente);
+  const resto = datos.nucleos.findIndex(n => !e.nucleos[n.id]);
+  if (resto >= 0) return mostrar(resto);
+  const actual = Number($("pila").value);
+  if (actual < window.catalogo.length - 1) {
+    aviso(`${datos.pila}: pila terminada. Pasando a ${window.catalogo[actual + 1].pila}…`);
+    $("pila").value = actual + 1;
+    cargarPila(actual + 1);
+  } else {
+    lista();
+    aviso("Has revisado todas las pilas. Pulsa «Descargar recortes.json».");
+  }
+}
+function aviso(texto) {
+  $("aviso").textContent = texto;
+  $("aviso").hidden = false;
+  clearTimeout(aviso.temporizador);
+  aviso.temporizador = setTimeout(() => { $("aviso").hidden = true; }, 6000);
+}
 function aceptar() {
   guardarDecision(datos.nucleos[indice].id, { estado: "ajustado", ...limites });
-  mostrar(indice + 1);
+  siguiente();
 }
 function descartar() {
   guardarDecision(datos.nucleos[indice].id, { estado: "descartado" });
-  mostrar(indice + 1);
+  siguiente();
 }
 function restablecer() {
   guardarDecision(datos.nucleos[indice].id, null);
