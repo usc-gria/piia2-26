@@ -425,6 +425,53 @@ planos de transición. Con tan pocos núcleos de hMSC, la cifra solo es
 orientativa. Las decisiones que se hubieran guardado en la página sobre
 `sin-casquetes-f0.50` no pasan a la nueva variante en RAW ni en hMSC.
 
+**Comprobación con la cromatina en foco (5 dic).** Para distinguir el núcleo del
+halo sin depender del umbral, `cellpose/cromatina.py` busca los cromocentros en
+el plano en el que se ven nítidos. Son los máximos locales en 3D de un paso banda
+en XY (σ 0,25–0,8 µm), con una ventana de ±1,5 µm en Z, dentro de la huella del
+núcleo. Un plano con cromatina en foco es núcleo. El halo repite las manchas de
+abajo en la misma posición XY, más anchas y tenues, pero no tiene manchas
+propias. En el núcleo 1 de `control 1`, las 25 manchas más fuertes tienen el foco
+entre los planos 13 y 28, y ninguna en 29–33. Su diámetro aparente pasa de
+1,2 µm en foco a 2,3 µm a 2 µm de distancia.
+
+El ancho axial de los cromocentros es de unos 2,5 µm. Los metadatos indican un
+confocal STELLARIS 8, objetivo 63x/1,30 de glicerol y pinhole de 1 unidad
+Airy, con el que cabría esperar menos de 1 µm. La diferencia apunta a un medio
+de montaje distinto del glicerol (pendiente de confirmar con el grupo). Si es
+acuoso, además, el paso real en Z sería alrededor de un 10 % menor que el nominal.
+
+```bash
+PYTHONPATH=src python -m topografia_celular.cellpose.cromatina
+```
+
+Escribe `output/datos/revision-3d/cromatina-en-foco.json`. Un núcleo pide
+revisión (`cromatina_en_foco_fuera_de_limites`) si hay cromatina en foco a más
+de max(1 plano, 0,5 µm) fuera de sus límites. La página de recorte lo marca con
+⚠ y dibuja en el perfil las manchas (puntos morados) y su rango (barra morada).
+
+| Variante | Serie | Condición | Núcleos | Con cromatina fuera de la máscara | Máscara más allá de la cromatina (mediana, suma de los dos lados) |
+|---|---|---|---|---|---|
+| `sin-casquetes-f0.50` | RAW | control | 171 | 92 a 1 plano; 0 por encima de la tolerancia | 0,0 µm |
+| `sin-casquetes-f0.50` | RAW | surco | 37 | 23 a 1 plano; 0 por encima de la tolerancia | −1,0 µm |
+| `sin-casquetes-f0.50` | hMSC | control | 3 | 3; 2 por encima de la tolerancia | −0,7 µm |
+| `sin-casquetes-f0.50` | hMSC | surco | 8 | 0 | 1,7 µm |
+| `sin-casquetes-borde-f0.50` | RAW | control | 171 | 71 a 1 plano; 0 por encima de la tolerancia | 0,0 µm |
+| `sin-casquetes-borde-f0.50` | RAW | surco | 37 | 14 a 1 plano; 0 por encima de la tolerancia | 0,0 µm |
+| `sin-casquetes-borde-f0.50` | hMSC | control | 3 | 0 | 1,0 µm |
+| `sin-casquetes-borde-f0.50` | hMSC | surco | 8 | 0 | 2,8 µm |
+
+En RAW, un plano equivale a 1 µm, el paso de la pila. Con la variante anterior,
+la máscara cortaba cromatina en los tres controles de hMSC y en ningún surco, lo
+que inflaba el efecto. Con el umbral de borde, ningún núcleo deja cromatina en
+foco fuera de sus límites. Queda una asimetría en hMSC: la máscara pasa 2,8 µm de
+la cromatina en surcos y 1,0 µm en controles. Puede deberse a la inclinación de
+los núcleos dentro del surco, que alarga en Z el extremo más allá del último
+cromocentro. También puede deberse a láminas tenues en los extremos: en el
+núcleo 2 de `canales g10 3`, los planos 71–73 son dudosos (unos 4 % del volumen).
+El efecto de hMSC se presenta como orientativo y, si se recortan esos planos en
+la página, también en controles con el mismo criterio.
+
 ### Fase 5 · Medidas por núcleo (6 dic)
 
 Una tabla por pila (`medidas.csv`) y otra por serie, con:
@@ -521,6 +568,7 @@ referencias a comandos retirados.
 | Zona grabada | — | Hecha el 5 dic: 6 pilas con surcos marcadas y registro en `output/datos/zonas-surcos.json` |
 | Casquetes | — | Hecha el 5 dic: `sin-casquetes-f0.50` en las 15 pilas; página con los 504 núcleos y 25 dudosos de RAW y G10 |
 | Umbral de borde | — | Hecho el 5 dic: `sin-casquetes-borde-f0.50` para RAW y hMSC; HDF sigue con `sin-casquetes-f0.50` |
+| Cromatina en foco | — | Hecha el 5 dic: ningún núcleo de RAW ni hMSC deja cromatina en foco fuera de los límites; marcada en la página |
 | 5 · Medidas | [Trello](https://trello.com/c/WaRhva8g) | Pendiente |
 | 6 · Revisión | [Trello](https://trello.com/c/w0Exd1Kx) | Pendiente |
 | 7 · Integración | [Trello](https://trello.com/c/LYfruOib) | Pendiente |

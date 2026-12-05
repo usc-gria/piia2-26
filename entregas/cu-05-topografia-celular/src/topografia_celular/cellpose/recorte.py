@@ -30,6 +30,7 @@ import tifffile
 
 from ..configuracion import SALIDAS
 from ..datos.archivos import guardar_json, huella, verificar
+from .cromatina import INCIDENCIA as CROMATINA_FUERA, SERIES as SERIES_CROMATINA, comparar as comparar_cromatina
 from .volumen import _tif
 
 VARIANTE = "sin-casquetes-borde-f0.50"
@@ -142,6 +143,7 @@ def preparar_pila(cellpose3d: Path, variante: str | None = None, solo_revisar: b
     etiquetas = tifffile.imread(carpeta / "etiquetas-refinadas.tif")
     origen = _casquetes_quitados(cellpose3d, informe)
     cajas = ndi.find_objects(etiquetas)
+    con_cromatina = cellpose3d.parent.parent.parent.name in SERIES_CROMATINA
     nucleos = []
     for o in informe["objetos"]:
         if o.get("analisis") not in (("revisar",) if solo_revisar else ("admitido", "revisar")):
@@ -171,9 +173,16 @@ def preparar_pila(cellpose3d: Path, variante: str | None = None, solo_revisar: b
         # Superficie para la vista 3D: borde de la máscara y, si los hay, los casquetes quitados.
         superficie = _puntos(mascara & ~ndi.binary_erosion(mascara), PUNTOS_SUPERFICIE)
         quitados = _puntos(quitada, PUNTOS_CASQUETE)
+        # Comprobación independiente: planos con cromatina en foco (ver `cromatina.py`).
+        cromatina = (comparar_cromatina(senal, etiquetas[caja] == o["id"], caja, (dz, dy, dx))
+                     if con_cromatina else None)
+        incidencias, analisis = list(o["incidencias"]), o["analisis"]
+        if cromatina and cromatina["fuera"]:
+            incidencias.append(CROMATINA_FUERA)
+            analisis = "revisar"
         # Z hacia arriba: la primera fila de la imagen es el plano más alto.
         nucleos.append({
-            "id": o["id"], "analisis": o["analisis"], "incidencias": o["incidencias"],
+            "id": o["id"], "analisis": analisis, "incidencias": incidencias, "cromatina": cromatina,
             "z_refinado": [z0, z1], "z_origen": z_origen, "z_ventana": [zr.start, zr.stop - 1],
             "volumen_um3": round(o["volumen_refinado_um3"], 1),
             "fwhm_z_um": None if o.get("fwhm_z_um") is None else round(o["fwhm_z_um"], 2),

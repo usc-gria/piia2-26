@@ -114,7 +114,8 @@ function mostrar(i) {
   $("titulo").textContent = `Núcleo ${n.id}`;
   $("detalle").textContent = `${n.analisis} · ${formato.format(n.volumen_um3)} µm³ refinado` +
     (n.fwhm_z_um != null ? ` · anchura del perfil a media altura ${formato.format(n.fwhm_z_um)} µm` : "");
-  $("incidencias").textContent = n.incidencias.length ? "Incidencias: " + n.incidencias.join(", ") : "";
+  $("incidencias").textContent = (n.incidencias.length ? "Incidencias: " + n.incidencias.join(", ") : "") +
+    (n.cromatina ? `${n.incidencias.length ? " · " : ""}Cromatina en foco: planos ${n.cromatina.z_cromatina[0]}–${n.cromatina.z_cromatina[1]} (${n.cromatina.n_manchas} manchas)` : "");
 
   const c = n.casquetes;
   $("casquetes").textContent = c ? `Casquetes quitados: ${c.planos_abajo} abajo y ${c.planos_arriba} arriba ` +
@@ -169,6 +170,14 @@ function dibujar() {
         k ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy);
       });
       ctx.stroke();
+      if (n.cromatina) {   // manchas de cromatina en su plano de foco: morado, a la izquierda
+        ctx.fillStyle = "#9b30d9";
+        const [a, b] = n.cromatina.z_cromatina;
+        ctx.fillRect(1, y(b), 3, y(a - 1) - y(b));
+        for (const z of n.cromatina.planos_manchas) {
+          ctx.beginPath(); ctx.arc(10, y(z) + g.alto / 2, 2.5, 0, 2 * Math.PI); ctx.fill();
+        }
+      }
       ctx.strokeStyle = "#999"; ctx.setLineDash([3, 3]);
       const mitad = 6 + (c.width - 12) * 0.5; ctx.beginPath(); ctx.moveTo(mitad, 0); ctx.lineTo(mitad, c.height); ctx.stroke();
       ctx.setLineDash([]);
