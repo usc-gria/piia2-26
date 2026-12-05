@@ -1,10 +1,14 @@
 """Recorte manual de los planos Z de cada núcleo refinado.
 
 `--preparar` genera una página local que muestra, por núcleo, los cortes XZ e
-YZ con la máscara refinada y su perfil de intensidad. La persona que revisa
-fija el primer y el último plano con núcleo visible (o descarta el núcleo) y
-descarga `recortes.json`. `--aplicar` lee ese archivo y quita de las máscaras
-los planos fuera de esos límites. Nunca añade vóxeles: solo recorta.
+YZ con la máscara refinada, su perfil de intensidad y una vista 3D giratoria de
+la superficie. La persona que revisa fija el primer y el último plano con
+núcleo visible (o descarta el núcleo) y descarga `recortes.json`. `--aplicar`
+lee ese archivo y quita de las máscaras los planos fuera de esos límites.
+Nunca añade vóxeles: solo recorta.
+
+Por defecto se parte de `sin-casquetes-f0.50` (ver `casquetes.py`) y
+`--solo-revisar` limita la página a los núcleos marcados para revisión.
 """
 
 from base64 import b64encode
@@ -24,11 +28,29 @@ from ..configuracion import SALIDAS
 from ..datos.archivos import guardar_json, huella, verificar
 from .volumen import _tif
 
-VARIANTE = "refinado-f0.50"
+VARIANTE = "sin-casquetes-f0.50"
 WEB = Path(__file__).resolve().parent / "recorte_web"
 DESTINO = SALIDAS / "datos" / "revision-3d" / "recorte-z"
 MARGEN_XY_PX = 10
 MARGEN_Z_PLANOS = 5
+PUNTOS_SUPERFICIE = 5000
+PUNTOS_CASQUETE = 1500
+
+
+def _puntos(mascara: np.ndarray, maximo: int) -> list[list[int]]:
+    """Vóxeles [z, y, x] de la máscara, submuestreados de forma reproducible."""
+    puntos = np.argwhere(mascara)
+    if len(puntos) > maximo:
+        puntos = puntos[np.linspace(0, len(puntos) - 1, maximo).astype(int)]
+    return puntos.tolist()
+
+
+def _casquetes_quitados(cellpose3d: Path, informe: dict) -> np.ndarray | None:
+    """Etiquetas del refinado de origen cuando la variante es `sin-casquetes`."""
+    origen = informe.get("origen", {}).get("carpeta")
+    if informe.get("metodo") != "sin_casquetes" or not origen:
+        return None
+    return tifffile.memmap(Path(origen) / "etiquetas-refinadas.tif", mode="r")
 
 
 def _png(gris: np.ndarray) -> str:
@@ -54,7 +76,7 @@ def carpetas_cellpose(salidas: Path = SALIDAS) -> list[Path]:
     return sorted(p.parent for p in (salidas / "datos").glob("*/*/*/cellpose3d/procedencia.json"))
 
 
-def preparar_pila(cellpose3d: Path, variante: str = VARIANTE) -> dict | None:
+def preparar_pila(cellpose3d: Path, variante: str = VARIANTE, solo_revisar: bool = False) -> dict | None:
     """Imágenes y metadatos de los núcleos admitidos o por revisar de una pila."""
     carpeta = cellpose3d / variante
     informe = json.loads((carpeta / "refinado.json").read_text(encoding="utf-8"))
@@ -65,10 +87,11 @@ def preparar_pila(cellpose3d: Path, variante: str = VARIANTE) -> dict | None:
     dz, dy, dx = procedencia["espaciado_trabajo_um_zyx"]
     senal = tifffile.memmap(cellpose3d / "entrada.tif", mode="r")
     etiquetas = tifffile.imread(carpeta / "etiquetas-refinadas.tif")
+    origen = _casquetes_quitados(cellpose3d, informe)
     cajas = ndi.find_objects(etiquetas)
     nucleos = []
     for o in informe["objetos"]:
-        if o.get("analisis") not in ("admitido", "revisar"):
+        if o.get("analisis") not in (("revisar",) if solo_revisar else ("admitido", "revisar")):
             continue
         caja = cajas[o["id"] - 1]
         z0, z1 = o["z_refinado"]
@@ -86,6 +109,10 @@ def preparar_pila(cellpose3d: Path, variante: str = VARIANTE) -> dict | None:
         proy_xz, proy_yz = dentro.max(axis=1), dentro.max(axis=2)
         huella_xy = mascara.any(axis=0)
         perfil = sub[:, huella_xy].mean(axis=1)
+        # Superficie para la vista 3D: borde de la máscara y, si los hay, los casquetes quitados.
+        superficie = _puntos(mascara & ~ndi.binary_erosion(mascara), PUNTOS_SUPERFICIE)
+        quitados = [] if origen is None else _puntos(
+            (np.asarray(origen[zr, yr, xr]) == o["id"]) & ~mascara, PUNTOS_CASQUETE)
         # Z hacia arriba: la primera fila de la imagen es el plano más alto.
         nucleos.append({
             "id": o["id"], "analisis": o["analisis"], "incidencias": o["incidencias"],
@@ -96,6 +123,8 @@ def preparar_pila(cellpose3d: Path, variante: str = VARIANTE) -> dict | None:
             "xz": _png(proy_xz[::-1]), "xz_mascara": _contorno(mascara.any(axis=1)[::-1]),
             "yz": _png(proy_yz[::-1]), "yz_mascara": _contorno(mascara.any(axis=2)[::-1]),
             "xy": _png(gris[cz]), "xy_mascara": _contorno(mascara[cz]), "xy_z": zr.start + cz,
+            "superficie": superficie, "casquetes_quitados": quitados,
+            "casquetes": o.get("casquetes"), "salto_lateral_max_um": o.get("salto_lateral_max_um"),
         })
     return {"pila": informe["pila"], "carpeta": procedencia["carpeta"], "serie": informe.get("serie"),
             "variante": variante, "espaciado_um_zyx": [dz, dy, dx], "n_planos": int(etiquetas.shape[0]),
@@ -103,7 +132,8 @@ def preparar_pila(cellpose3d: Path, variante: str = VARIANTE) -> dict | None:
             "nucleos": nucleos}
 
 
-def preparar(destino: Path = DESTINO, variante: str = VARIANTE, salidas: Path = SALIDAS) -> list[dict]:
+def preparar(destino: Path = DESTINO, variante: str = VARIANTE, salidas: Path = SALIDAS,
+             solo_revisar: bool = False, series: tuple[str, ...] | None = None) -> list[dict]:
     """Escribir la página y un archivo de datos por pila; sustituye solo los archivos generados."""
     destino.mkdir(parents=True, exist_ok=True)
     (destino / "pilas").mkdir(exist_ok=True)
@@ -111,7 +141,9 @@ def preparar(destino: Path = DESTINO, variante: str = VARIANTE, salidas: Path = 
     for cellpose3d in carpetas_cellpose(salidas):
         if not (cellpose3d / variante / "refinado.json").is_file():
             continue
-        datos = preparar_pila(cellpose3d, variante)
+        if series and cellpose3d.parent.parent.parent.name not in series:
+            continue
+        datos = preparar_pila(cellpose3d, variante, solo_revisar)
         if datos is None or not datos["nucleos"]:
             continue
         nombre = cellpose3d.parent.name
@@ -119,7 +151,7 @@ def preparar(destino: Path = DESTINO, variante: str = VARIANTE, salidas: Path = 
             "window.datosPila=" + json.dumps(datos, ensure_ascii=False, separators=(",", ":")) + ";\n",
             encoding="utf-8")
         catalogo.append({"pila": datos["pila"], "serie": datos["serie"], "archivo": f"pilas/{nombre}.js",
-                         "n": len(datos["nucleos"])})
+                         "n": len(datos["nucleos"]), "variante": variante})
         print(f"{datos['pila']}: {len(datos['nucleos'])} núcleos", flush=True)
     (destino / "catalogo.js").write_text(
         "window.catalogo=" + json.dumps(catalogo, ensure_ascii=False) + ";\n", encoding="utf-8")
@@ -198,10 +230,15 @@ def principal(argumentos: list[str] | None = None) -> int:
     modo.add_argument("--aplicar", type=Path, metavar="RECORTES.JSON", help="Aplicar los recortes descargados.")
     interfaz.add_argument("--variante", default=VARIANTE)
     interfaz.add_argument("--destino", type=Path, default=DESTINO)
+    interfaz.add_argument("--solo-revisar", action="store_true",
+                          help="Incluir solo los núcleos marcados para revisión.")
+    interfaz.add_argument("--series", nargs="+", metavar="SERIE",
+                          help="Carpetas de serie que incluir, por ejemplo 7-um 10-um.")
     opciones = interfaz.parse_args(argumentos)
     try:
         if opciones.preparar:
-            catalogo = preparar(opciones.destino, opciones.variante)
+            catalogo = preparar(opciones.destino, opciones.variante, solo_revisar=opciones.solo_revisar,
+                                series=tuple(opciones.series) if opciones.series else None)
             print(f"{sum(c['n'] for c in catalogo)} núcleos en {len(catalogo)} pilas · "
                   f"abrir {opciones.destino / 'index.html'}")
         else:

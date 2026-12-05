@@ -102,7 +102,9 @@ def recortar_por_intensidad(objeto: np.ndarray, senal: np.ndarray, espaciado,
 EXCLUYENTES = ("toca_borde_xy", "toca_extremo_z", "eje_menor_insuficiente", "sin_senal",
                "volumen_inferior_al_minimo", "pila_no_apta")
 REVISABLES = ("menos_de_3_planos", "forma_de_cilindro", "perfil_z_sin_media_altura",
-              "exceso_z_sobre_fwhm", "forma_poco_convexa", "volumen_fuera_p1_p99_serie", "suavizado_vacio")
+              "exceso_z_sobre_fwhm", "forma_poco_convexa", "volumen_fuera_p1_p99_serie", "suavizado_vacio",
+              # Añadidas por `casquetes.py` tras quitar los planos de los extremos.
+              "salto_lateral_entre_planos", "pico_de_area_intermedio")
 
 
 def admision(fila: dict) -> str:

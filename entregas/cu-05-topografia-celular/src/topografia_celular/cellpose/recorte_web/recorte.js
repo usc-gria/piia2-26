@@ -8,20 +8,22 @@ let indice = 0;        // núcleo visible
 let limites = null;    // { z_inicio, z_fin } del núcleo visible
 let geometria = null;  // escala de dibujo del núcleo visible
 
-const clave = pila => "recorte-z:" + pila;
-function leer(pila) {
-  try { return JSON.parse(localStorage.getItem(clave(pila))) || { nucleos: {} }; } catch { return { nucleos: {} }; }
+// Cada variante guarda sus decisiones aparte; la clave antigua se conserva para el refinado 0,5.
+const clave = (pila, variante) => !variante || variante === "refinado-f0.50"
+  ? "recorte-z:" + pila : `recorte-z:${variante}:${pila}`;
+function leer(pila, variante) {
+  try { return JSON.parse(localStorage.getItem(clave(pila, variante))) || { nucleos: {} }; } catch { return { nucleos: {} }; }
 }
-function escribir(pila, valor) {
-  try { localStorage.setItem(clave(pila), JSON.stringify(valor)); } catch { /* sin almacenamiento: solo en memoria */ }
+function escribir(pila, variante, valor) {
+  try { localStorage.setItem(clave(pila, variante), JSON.stringify(valor)); } catch { /* sin almacenamiento: solo en memoria */ }
 }
 let memoria = {};
-function estadoPila() { return memoria[datos.pila] || (memoria[datos.pila] = leer(datos.pila)); }
+function estadoPila() { return memoria[datos.pila] || (memoria[datos.pila] = leer(datos.pila, datos.variante)); }
 function guardarDecision(id, decision) {
   const e = estadoPila();
   e.refinado = datos.refinado; e.sha256_refinado = datos.sha256_refinado; e.variante = datos.variante;
   if (decision) e.nucleos[id] = decision; else delete e.nucleos[id];
-  escribir(datos.pila, e);
+  escribir(datos.pila, datos.variante, e);
 }
 
 function cargarPila(i) {
@@ -97,11 +99,17 @@ function mostrar(i) {
     (n.fwhm_z_um != null ? ` · anchura del perfil a media altura ${formato.format(n.fwhm_z_um)} µm` : "");
   $("incidencias").textContent = n.incidencias.length ? "Incidencias: " + n.incidencias.join(", ") : "";
   $("xy-titulo").textContent = `XY (plano ${n.xy_z})`;
+  const c = n.casquetes;
+  $("casquetes").textContent = c ? `Casquetes quitados: ${c.planos_abajo} abajo y ${c.planos_arriba} arriba ` +
+    `(${formato.format(c.cambio_volumen_porcentaje)} % de volumen)` +
+    (n.salto_lateral_max_um != null ? ` · salto lateral máximo ${formato.format(n.salto_lateral_max_um)} µm` : "") : "";
+  vista3d.preparar(n);
   lista();
 }
 
 function dibujar() {
   const n = datos.nucleos[indice];
+  vista3d.dibujar();
   const g = geometria;
   const y = z => (g.z_alto - z) * g.alto;            // borde superior del plano z
   $("z-inicio").value = limites.z_inicio; $("z-fin").value = limites.z_fin;
@@ -189,7 +197,7 @@ function restablecer() {
 function descargar() {
   const pilas = {};
   for (const c of window.catalogo) {
-    const e = memoria[c.pila] || leer(c.pila);
+    const e = memoria[c.pila] || leer(c.pila, c.variante);
     if (e.refinado && Object.keys(e.nucleos).length) pilas[c.pila] = e;
   }
   const contenido = { version: 1, fecha: new Date().toISOString(), pilas };
@@ -203,14 +211,67 @@ async function importar(evento) {
   try {
     const contenido = JSON.parse(await archivo.text());
     for (const [pila, e] of Object.entries(contenido.pilas || {})) {
-      const actual = leer(pila);
+      const actual = leer(pila, e.variante);
       const unido = { ...actual, ...e, nucleos: { ...actual.nucleos, ...e.nucleos } };
-      memoria[pila] = unido; escribir(pila, unido);
+      memoria[pila] = unido; escribir(pila, e.variante, unido);
     }
     if (datos) mostrar(indice);
   } catch (error) { alert("No se pudo leer el archivo: " + error.message); }
   evento.target.value = "";
 }
+
+// Vista 3D: borde de la máscara en µm, proyección ortográfica que se gira arrastrando.
+// Azul: se conserva; gris: fuera de los límites marcados; naranja: casquete ya quitado.
+const vista3d = (() => {
+  const canvas = $("vista3d").querySelector("canvas");
+  let puntos = [], giro = { a: 0.6, b: -0.5 }, arrastre = null, nucleo = null;
+  function preparar(n) {
+    nucleo = n;
+    const [dz, dy, dx] = datos.espaciado_um_zyx;
+    const crudos = [...n.superficie.map(p => [...p, 0]), ...n.casquetes_quitados.map(p => [...p, 1])];
+    if (!crudos.length) { puntos = []; dibujar(); return; }
+    const media = [0, 1, 2].map(k => crudos.reduce((s, p) => s + p[k], 0) / crudos.length);
+    // x, y y z en µm, centrados; z hacia arriba en la pantalla.
+    puntos = crudos.map(([z, y, x, quitado]) => ({
+      x: (x - media[2]) * dx, y: (y - media[1]) * dy, z: (z - media[0]) * dz,
+      plano: n.z_ventana[0] + z, quitado }));
+    const radio = Math.max(...puntos.map(p => Math.hypot(p.x, p.y, p.z)), 1);
+    canvas.dataset.escala = (Math.min(canvas.width, canvas.height) / 2 - 8) / radio;
+    dibujar();
+  }
+  function dibujar() {
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#111"; g.fillRect(0, 0, canvas.width, canvas.height);
+    if (!puntos.length || !limites) return;
+    const escala = Number(canvas.dataset.escala), ca = Math.cos(giro.a), sa = Math.sin(giro.a);
+    const cb = Math.cos(giro.b), sb = Math.sin(giro.b);
+    const proyectados = puntos.map(p => {
+      const x1 = p.x * ca - p.y * sa, y1 = p.x * sa + p.y * ca;       // giro alrededor de Z
+      const z2 = p.z * cb - y1 * sb, prof = p.z * sb + y1 * cb;      // inclinación
+      return { u: canvas.width / 2 + x1 * escala, v: canvas.height / 2 - z2 * escala, prof, p };
+    }).sort((a, b) => b.prof - a.prof);
+    const minimo = Math.min(...proyectados.map(q => q.prof)), rango = Math.max(...proyectados.map(q => q.prof)) - minimo || 1;
+    for (const q of proyectados) {
+      const luz = 0.45 + 0.55 * (1 - (q.prof - minimo) / rango);
+      const fuera = q.p.plano < limites.z_inicio || q.p.plano > limites.z_fin;
+      const [r, gr, b] = q.p.quitado ? [227, 160, 8] : fuera ? [120, 120, 120] : [65, 143, 247];
+      g.fillStyle = `rgb(${r * luz | 0},${gr * luz | 0},${b * luz | 0})`;
+      g.fillRect(q.u - 1.5, q.v - 1.5, 3, 3);
+    }
+    g.fillStyle = "#ddd"; g.font = "12px system-ui";
+    g.fillText(`Z ↑ · ${nucleo ? "núcleo " + nucleo.id : ""}`, 8, 16);
+  }
+  canvas.addEventListener("pointerdown", e => { arrastre = { x: e.clientX, y: e.clientY, ...giro }; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener("pointermove", e => {
+    if (!arrastre) return;
+    giro.a = arrastre.a + (e.clientX - arrastre.x) * 0.01;
+    giro.b = Math.max(-1.55, Math.min(1.55, arrastre.b + (e.clientY - arrastre.y) * 0.01));
+    dibujar();
+  });
+  canvas.addEventListener("pointerup", () => { arrastre = null; });
+  canvas.addEventListener("dblclick", () => { giro = { a: 0, b: 0 }; dibujar(); });  // vista lateral XZ
+  return { preparar, dibujar };
+})();
 
 $("pila").replaceChildren(...window.catalogo.map((c, i) => new Option(`${c.pila} (${c.n})`, i)));
 $("pila").onchange = e => cargarPila(Number(e.target.value));
