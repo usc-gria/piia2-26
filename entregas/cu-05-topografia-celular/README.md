@@ -147,6 +147,14 @@ Cellpose-SAM](decisions/segmentacion-3d-con-cellpose.md). La implementación
 sigue el [plan de segmentación 3D](docs/plan-segmentacion-3d.md), con una
 tarjeta de Trello por fase.
 
+El 5 de diciembre se acordó [comparar surco frente a control dentro de cada
+tipo celular](decisions/comparacion-por-tipo-celular.md). Cada serie es un tipo
+celular con un solo ancho de surco: RAW son macrófagos RAW 264.7, G10 son
+células madre mesenquimales humanas y HDF son fibroblastos dérmicos humanos.
+Solo cuentan los núcleos sobre la zona grabada, que se marca por pila con
+`python -m topografia_celular.cellpose.zona --preparar`. El lote de MSC a 10x
+recibido ese día no permite medir volumen y queda fuera del análisis 3D.
+
 ## Procesar las pilas
 
 El procesamiento se ejecuta desde el paquete Python; el notebook se mantiene

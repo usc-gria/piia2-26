@@ -70,14 +70,42 @@ tarjeta en Trello con el mismo nombre.
 
 | Serie | Pilas | Paso nativo XY / Z | Trabajo XY | Uso |
 |---|---|---|---|---|
-| RAW 7 µm (63x) | `control raw`, `control 2 raw`, `control 3 raw`, `8 um surcos raw 2`, `8 um surcos raw`* | 0,126 / 1,0 µm | 0,25 µm | Principal: volumen, grosor y ejes |
-| G10 10 µm (63x) | `canales g10`, `canales g10 2`, `canales g10 3`, `control 1`, `control 2`, `control 3` | 0,063 / 0,33 µm | 0,126 µm | Descriptiva: volumen completo, ejes e inclinación |
-| HDF 30 µm (20x) | `30 um HDF`, `30 um HDF 2`, `control 30 um HDF`, `control 30 um HDF 2` | 0,568 / 2,0 µm | nativa | Solo 2D: área máxima, elongación y orientación |
+| RAW 7 µm (63x), macrófagos RAW 264.7 | `control raw`, `control 2 raw`, `control 3 raw`, `8 um surcos raw 2`, `8 um surcos raw`* | 0,126 / 1,0 µm | 0,25 µm | Principal: volumen, grosor y ejes |
+| G10 10 µm (63x), hMSC | `canales g10`, `canales g10 2`, `canales g10 3`, `control 1`, `control 2`, `control 3` | 0,063 / 0,33 µm | 0,126 µm | Descriptiva: volumen completo, ejes e inclinación |
+| HDF 30 µm (20x), fibroblastos dérmicos | `30 um HDF`, `30 um HDF 2`, `control 30 um HDF`, `control 30 um HDF 2` | 0,568 / 2,0 µm | nativa | Solo 2D: área máxima, elongación y orientación |
 
 \* `8 um surcos raw` solo tiene overlays RGB. Usar la señal azul del overlay
 (`--senal azul-overlay` en el lector actual) y marcar sus núcleos como de menor calidad.
 Las carpetas `8 um surcos raw*` corresponden a surcos de **7 µm**
 (`microsam/entrada.nombre_pila`).
+
+Cada serie es un tipo celular distinto con un solo ancho de surco. La
+comparación es siempre surco frente a control **dentro de la serie**; no se
+modela el efecto del ancho entre series. Solo cuentan como «surco» los núcleos
+sobre la zona grabada. Ver el [ADR de comparación por tipo celular](../decisions/comparacion-por-tipo-celular.md).
+
+### Zona grabada (5 dic)
+
+Marcar en cada pila la franja de surcos antes de la fase 5:
+
+```bash
+PYTHONPATH=src python -m topografia_celular.cellpose.zona --preparar
+```
+
+Genera `output/datos/revision-3d/zona-surcos/index.html` con la proyección de
+máximos de las pilas aptas y los centroides de sus núcleos admitidos o por
+revisar. Un clic añade un vértice e `Intro` cierra el polígono; «Todo el campo»
+y «Excluir pila» cubren los otros casos. Los controles parten de «Todo el
+campo». Al terminar, se descarga `zonas.json` y se aplica:
+
+```bash
+PYTHONPATH=src python -m topografia_celular.cellpose.zona --aplicar zonas.json
+```
+
+Escribe el registro común `output/datos/zonas-surcos.json` (polígonos en µm,
+puntos `[y, x]`) y `cellpose3d/zona-surcos.json` en cada pila con los
+identificadores dentro y fuera. `zona.en_zona(centroide_yx_um, zona)` decide
+la pertenencia; una pila con surcos sin entrada en el registro queda pendiente.
 
 ## Fases
 
@@ -317,6 +345,9 @@ Una tabla por pila (`medidas.csv`) y otra por serie, con:
 - `volumen_tramo_7um`: centrado en el centro de masas en Z, con la lógica de
   pesos de `medicion/tramos.medir_tramo`. Solo para comparar.
 - Incidencias, estado de revisión, `admitido_analisis` y huella de la máscara.
+- `en_zona_surco`: centroide XY dentro de la zona del registro
+  `output/datos/zonas-surcos.json` (`cellpose/zona.en_zona`). Vacío si la pila
+  no tiene zona; esas pilas no entran en la comparación.
 - En **HDF** se marcan como no admitidas las medidas 3D. Se calculan el área
   máxima, la elongación y la orientación en XY sobre el corte de área máxima.
 - En **G10**, el grosor por FWHM no representa el grosor del núcleo inclinado:
@@ -343,10 +374,13 @@ indicador de calidad para la presentación.
 ### Fase 7 · Integración con comparación y few-shot (8 dic)
 
 - `medicion/comparacion.py`: resúmenes por condición con la mediana por imagen
-  de volumen, grosor y ejes. RAW como comparación principal; G10 y HDF aparte.
+  de volumen, grosor y ejes, solo con núcleos `en_zona_surco`. Una comparación
+  surco/control por tipo celular, con su cambio relativo; RAW como principal y
+  G10 y HDF aparte. No se ajustan tendencias frente al ancho entre series.
 - `prediccion/casos.py`: regenerar `output/datos/few-shot/casos-por-imagen.json`
-  desde las nuevas tablas. Mantener la agrupación por carpeta y la advertencia
-  de que la independencia de las réplicas está pendiente.
+  desde las nuevas tablas, con `tipo_celular` en cada caso. Mantener la
+  agrupación por carpeta y la advertencia de que la independencia de las
+  réplicas está pendiente.
 - Trasladar las tablas de tramos y las sesiones μSAM a `output/descartados/` con
   un registro de rutas, como en `tmp/experimentos/2026-11-10/traslados.json`.
 - Regenerar las figuras de `presentacion/figuras/resultados/`.
@@ -387,6 +421,7 @@ referencias a comandos retirados.
 | 2 · Pilas completas | [Trello](https://trello.com/c/cTLgEuDb) | Hecha el 2 dic: 15 pilas verificadas y control de paridad de G10 documentado |
 | 3 · Posproceso | [Trello](https://trello.com/c/9fqIwzAJ) | Hecha. Admisión automática (2 dic): 493 admitidos, 11 por revisar y 2.173 excluidos; `30 um HDF 2` no apta |
 | 4 · Calibración y comparación | [Trello](https://trello.com/c/SyMmqfTc) | En curso: fracción provisional 0,5 aplicada a las 15 pilas (`refinado-f0.50`); 0,4 como sensibilidad |
+| Zona grabada | — | Herramienta lista el 5 dic (`cellpose/zona.py`); falta marcar las pilas con surcos |
 | 5 · Medidas | [Trello](https://trello.com/c/WaRhva8g) | Pendiente |
 | 6 · Revisión | [Trello](https://trello.com/c/w0Exd1Kx) | Pendiente |
 | 7 · Integración | [Trello](https://trello.com/c/LYfruOib) | Pendiente |

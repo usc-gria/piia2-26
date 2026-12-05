@@ -107,6 +107,13 @@ principal se eligió una ventana común de 7 µm en Z que comparten RAW y HDF.
 G10 se midió con una ventana de 2,5 µm y aporta 5 núcleos de 4 imágenes.
 La anchura nominal del surco en G10 es de 10 µm.
 
+Cada serie corresponde a un tipo celular distinto: macrófagos RAW 264.7 en
+RAW, células madre mesenquimales humanas en G10 y fibroblastos dérmicos
+humanos en HDF. Como cada tipo tiene un solo ancho de surco, las series no se
+combinan en un modelo frente al ancho. Se compara surco con control dentro de
+cada serie y solo con los núcleos sobre la zona grabada. Ver la
+[comparación por tipo celular](decisions/comparacion-por-tipo-celular.md).
+
 Para regenerar las dos figuras desde las tablas locales de tramos:
 
 ```bash
@@ -135,3 +142,4 @@ Decisiones documentadas:
 - [Segmentación revisable con μSAM](decisions/segmentacion-revisable-con-microsam.md)
 - [Medición a profundidad física común](decisions/volumen-a-profundidad-comun.md)
 - [Few-shot estructurado por muestra](decisions/few-shot-estructurado-por-muestra.md)
+- [Comparación por tipo celular y zona grabada](decisions/comparacion-por-tipo-celular.md)

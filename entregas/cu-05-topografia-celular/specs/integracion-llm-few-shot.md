@@ -88,6 +88,12 @@ no identifica la forma exacta de un núcleo individual aún no observado.
 - El lote inicial cubre control y G10. Las adquisiciones nuevas de RAW y HDF
   se mantienen en bloques separados. Para evaluar un predictor faltan medidas
   revisadas y la confirmación de las muestras independientes por bloque.
+- Cada bloque es un tipo celular distinto (macrófagos RAW 264.7, hMSC y
+  fibroblastos dérmicos) con un solo ancho de surco. Ejemplos y consulta deben
+  ser del mismo `tipo_celular`; con los datos actuales, el contexto solo
+  distingue liso de surco dentro de un tipo. Ver la
+  [comparación por tipo celular](../decisions/comparacion-por-tipo-celular.md).
+- En surcos solo cuentan los núcleos sobre la zona grabada (`en_zona_surco`).
 - Los planos Z, recortes y aumentos de una misma adquisición no se convierten en
   ejemplos independientes. La posible relación entre `control 2` y `control 3`
   debe resolverse o agruparse conservadoramente al preparar la evaluación.
