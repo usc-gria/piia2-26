@@ -472,6 +472,31 @@ núcleo 2 de `canales g10 3`, los planos 71–73 son dudosos (unos 4 % del volum
 El efecto de hMSC se presenta como orientativo y, si se recortan esos planos en
 la página, también en controles con el mismo criterio.
 
+**Prueba de deconvolución (5 dic).** Se deconvolucionaron cuatro núcleos de hMSC
+con Richardson-Lucy (30 iteraciones) y una PSF gaussiana de 0,3 µm en XY y
+2,0, 2,5 o 3,0 µm en Z. Después se segmentaron con el mismo umbral de borde.
+El experimento está en `tmp/experimentos/deconvolucion/`, sin versionar.
+
+| Núcleo | Sin deconvolución | PSF Z 2,0 µm | PSF Z 2,5 µm | PSF Z 3,0 µm |
+|---|---|---|---|---|
+| `control 1` · 1 | 608 µm³ | 536 | 466 | 396 |
+| `control 3` · 1 | 524 µm³ | 411 | 348 | 312 |
+| `canales g10 3` · 2 | 874 µm³ | 803 | 760 | 719 |
+| `canales g10 2` · 1 | 653 µm³ | 633 | 620 | 599 |
+
+El halo baja (en `control 1`, del 45 % al 21–35 % del contraste a 2,5 µm del
+centro) y los cromocentros pasan de 2,4 a 1,5 µm de alto. Pero el volumen depende
+de la PSF supuesta, y mucho más en los controles, aplanados (−12 a −40 %), que en
+los núcleos de G10, de unas 20 µm de alto en Z (−3 a −18 %). Con estos cuatro
+núcleos, el cociente surco/control pasa de +35 % a +52–86 %. Además, con 2,5 y
+3,0 µm la máscara de `control 1` termina por debajo del cromocentro que se ve en
+foco en el plano 28. Eso indica que la PSF real no es simétrica, lo esperable con
+un medio de montaje distinto del glicerol. Sin una PSF medida (microesferas o la
+deconvolución del fabricante con el índice del medio correcto) la deconvolución
+no sirve para el resultado. Sí muestra que el desenfoque axial afecta más a los
+núcleos planos y que el volumen absoluto de hMSC tiene una incertidumbre de ese
+orden.
+
 ### Fase 5 · Medidas por núcleo (6 dic)
 
 Una tabla por pila (`medidas.csv`) y otra por serie, con:
