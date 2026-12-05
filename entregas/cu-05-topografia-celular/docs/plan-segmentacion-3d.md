@@ -327,9 +327,48 @@ XY y el perfil de intensidad en Z. Un clic mueve el límite más cercano;
 PYTHONPATH=src python -m topografia_celular.cellpose.recorte --aplicar recortes.json
 ```
 
-Escribe `cellpose3d/recorte-manual-f0.50/` con las máscaras recortadas y el
+Escribe `cellpose3d/recorte-manual-<variante>/` con las máscaras recortadas y el
 volumen antes y después de cada núcleo. Solo quita planos; si el refinado
-cambia después de preparar la página, se rechaza el archivo.
+cambia después de preparar la página, se rechaza el archivo. El `recortes.json`
+del 2 de diciembre no se llegó a aplicar: quitaba una mediana de un plano por
+núcleo y solo cubría 2 núcleos RAW.
+
+**Casquetes y revisión de marcados (5 dic).** Al mirar las máscaras del
+refinado 0,5, los «picos» que se ven en 3D resultaron ser láminas pequeñas en
+los extremos. En RAW, 234 de los 283 saltos laterales de más de 1 µm entre
+planos consecutivos están en los dos planos de cada extremo. En esos planos, la
+máscara ocupa de mediana el 7 % del área del plano mayor. Pesan alrededor del 4 % del
+volumen. Ser más restrictivo en Z en general no está justificado: la extensión
+de las máscaras es unas 1,45 veces la FWHM del perfil, y un elipsoide sin
+emborronamiento ya da √2 ≈ 1,41 con este perfil (media sobre la huella XY).
+
+```bash
+PYTHONPATH=src python -m topografia_celular.cellpose.casquetes
+```
+
+Lee cada `refinado-f0.50/` y escribe `sin-casquetes-f0.50/` con el mismo
+formato. Desde cada extremo quita los planos con menos del 10 % del área del
+plano mayor, empezando por el más pequeño y dejando al menos 3 planos. Marca
+como `revisar` los núcleos con un salto lateral del centroide de más de 1,5 µm
+entre planos (`salto_lateral_entre_planos`) o con un plano intermedio 1,15 veces
+mayor que sus dos vecinos (`pico_de_area_intermedio`). Resultado del lote: el
+volumen baja de mediana un 0,8–1,1 % en RAW y quedan 22 núcleos RAW y 3 de G10
+por revisar, todos de controles. Con los umbrales del 15 % y el 20 %, el
+volumen bajaba un 1,7 % y un 2,6 % en RAW sin quitar muchos más saltos.
+
+La página de recorte parte ahora de `sin-casquetes-f0.50` y añade una vista 3D
+giratoria del borde de la máscara: azul lo que se conserva, gris los planos
+fuera de los límites marcados y naranja los casquetes quitados. Para revisar
+solo los marcados de RAW y G10:
+
+```bash
+PYTHONPATH=src python -m topografia_celular.cellpose.recorte --preparar --solo-revisar \
+  --series 7-um 10-um --destino output/datos/revision-3d/revision-marcados
+```
+
+Las decisiones de cada variante se guardan aparte en el navegador. Como todos los
+marcados son controles, la fase 6 debe incluir también una muestra de núcleos
+de surcos para no corregir solo una condición.
 
 ### Fase 5 · Medidas por núcleo (6 dic)
 
@@ -360,7 +399,9 @@ rotación ± 3 % e inclinación correcta ± 3°) y con un elipsoide emborronado
 ### Fase 6 · Revisión visual (7 dic)
 
 - Muestra aleatoria del 10 % por pila (mínimo 3, semilla 2026) más todos los
-  núcleos con incidencias.
+  núcleos con incidencias. Partir de `sin-casquetes-f0.50`; la muestra debe
+  cubrir controles y surcos por igual, porque las incidencias de casquete
+  solo aparecen en controles.
 - Visor en napari (`topografia-microsam`) con la señal, las etiquetas editables
   y la lista de núcleos que revisar. Guardar `etiquetas-revisadas.tif` y una
   columna `revision` (`admitida`, `corregida`, `descartada` + nota). Se puede
@@ -421,7 +462,8 @@ referencias a comandos retirados.
 | 2 · Pilas completas | [Trello](https://trello.com/c/cTLgEuDb) | Hecha el 2 dic: 15 pilas verificadas y control de paridad de G10 documentado |
 | 3 · Posproceso | [Trello](https://trello.com/c/9fqIwzAJ) | Hecha. Admisión automática (2 dic): 493 admitidos, 11 por revisar y 2.173 excluidos; `30 um HDF 2` no apta |
 | 4 · Calibración y comparación | [Trello](https://trello.com/c/SyMmqfTc) | En curso: fracción provisional 0,5 aplicada a las 15 pilas (`refinado-f0.50`); 0,4 como sensibilidad |
-| Zona grabada | — | Herramienta lista el 5 dic (`cellpose/zona.py`); falta marcar las pilas con surcos |
+| Zona grabada | — | Hecha el 5 dic: 6 pilas con surcos marcadas y registro en `output/datos/zonas-surcos.json` |
+| Casquetes | — | Hecha el 5 dic: `sin-casquetes-f0.50` en las 15 pilas; 25 núcleos de RAW y G10 por revisar con vista 3D |
 | 5 · Medidas | [Trello](https://trello.com/c/WaRhva8g) | Pendiente |
 | 6 · Revisión | [Trello](https://trello.com/c/w0Exd1Kx) | Pendiente |
 | 7 · Integración | [Trello](https://trello.com/c/LYfruOib) | Pendiente |
