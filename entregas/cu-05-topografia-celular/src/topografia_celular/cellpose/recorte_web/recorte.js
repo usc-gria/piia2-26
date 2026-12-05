@@ -33,24 +33,31 @@ function cargarPila(i) {
   script.onload = () => {
     datos = window.datosPila; delete window.datosPila;
     const e = estadoPila();
-    const primero = datos.nucleos.findIndex(n => !e.nucleos[n.id]);
+    const primero = datos.nucleos.findIndex(n => visible(n) && !e.nucleos[n.id]);
     mostrar(primero >= 0 ? primero : 0);
   };
   document.head.append(script);
 }
 
+// Los núcleos con incidencias se marcan como dudosos; «Solo dudosos» limita la lista y la navegación a ellos.
+const dudoso = n => n.analisis === "revisar";
+const visible = n => !$("solo-dudosos").checked || dudoso(n);
 function lista() {
   const e = estadoPila();
   const hechos = datos.nucleos.filter(n => e.nucleos[n.id]).length;
-  $("progreso").textContent = `${hechos} de ${datos.nucleos.length} revisados`;
-  $("lista").replaceChildren(...datos.nucleos.map((n, i) => {
+  const dudosos = datos.nucleos.filter(dudoso);
+  $("progreso").textContent = `${hechos} de ${datos.nucleos.length} revisados · ` +
+    `${dudosos.filter(n => e.nucleos[n.id]).length} de ${dudosos.length} dudosos`;
+  $("lista").replaceChildren(...datos.nucleos.flatMap((n, i) => {
+    if (!visible(n)) return [];
     const b = document.createElement("button");
     b.type = "button"; if (i === indice) b.className = "activo";
     const d = e.nucleos[n.id];
-    const estado = d ? d.estado : (n.analisis === "revisar" ? "revisar" : "pendiente");
-    b.innerHTML = `<span>Núcleo ${n.id}</span><span class="chip ${estado}">${estado}</span>`;
+    const estado = d ? d.estado : (dudoso(n) ? "revisar" : "pendiente");
+    b.innerHTML = `<span>${dudoso(n) ? "⚠ " : ""}Núcleo ${n.id}</span><span class="chip ${estado}">${estado}</span>`;
+    if (dudoso(n)) b.title = "Dudoso: " + n.incidencias.join(", ");
     b.onclick = () => mostrar(i);
-    return b;
+    return [b];
   }));
   const activo = $("lista").querySelector(".activo");
   if (activo) activo.scrollIntoView({ block: "nearest" });
@@ -161,9 +168,9 @@ function clic(evento) {
 // Tras decidir, ir al siguiente pendiente de la pila; si no queda ninguno, a la siguiente pila.
 function siguiente() {
   const e = estadoPila();
-  const pendiente = datos.nucleos.findIndex((n, k) => k > indice && !e.nucleos[n.id]);
+  const pendiente = datos.nucleos.findIndex((n, k) => k > indice && visible(n) && !e.nucleos[n.id]);
   if (pendiente >= 0) return mostrar(pendiente);
-  const resto = datos.nucleos.findIndex(n => !e.nucleos[n.id]);
+  const resto = datos.nucleos.findIndex(n => visible(n) && !e.nucleos[n.id]);
   if (resto >= 0) return mostrar(resto);
   const actual = Number($("pila").value);
   if (actual < window.catalogo.length - 1) {
@@ -273,7 +280,9 @@ const vista3d = (() => {
   return { preparar, dibujar };
 })();
 
-$("pila").replaceChildren(...window.catalogo.map((c, i) => new Option(`${c.pila} (${c.n})`, i)));
+$("pila").replaceChildren(...window.catalogo.map((c, i) =>
+  new Option(`${c.pila} (${c.n}${c.dudosos ? ", " + c.dudosos + " dudosos" : ""})`, i)));
+$("solo-dudosos").onchange = () => { if (datos) { lista(); if (!visible(datos.nucleos[indice])) siguiente(); } };
 $("pila").onchange = e => cargarPila(Number(e.target.value));
 for (const v of ["xz", "yz", "perfil"]) $(v).addEventListener("click", clic);
 $("z-inicio").onchange = e => fijar("z_inicio", Number(e.target.value));

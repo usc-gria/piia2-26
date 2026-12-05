@@ -358,17 +358,15 @@ volumen bajaba un 1,7 % y un 2,6 % en RAW sin quitar muchos más saltos.
 
 La página de recorte parte ahora de `sin-casquetes-f0.50` y añade una vista 3D
 giratoria del borde de la máscara: azul lo que se conserva, gris los planos
-fuera de los límites marcados y naranja los casquetes quitados. Para revisar
-solo los marcados de RAW y G10:
-
-```bash
-PYTHONPATH=src python -m topografia_celular.cellpose.recorte --preparar --solo-revisar \
-  --series 7-um 10-um --destino output/datos/revision-3d/revision-marcados
-```
+fuera de los límites marcados y naranja los casquetes quitados. Incluye
+**todos** los núcleos admitidos o por revisar (504 en 13 pilas), para poder
+comprobar también que ninguno sean dos núcleos unidos. Los dudosos llevan ⚠,
+el selector de pila indica cuántos hay y «Solo dudosos» los recorre primero.
+`--solo-revisar` y `--series` permiten generar una página reducida.
 
 Las decisiones de cada variante se guardan aparte en el navegador. Como todos los
-marcados son controles, la fase 6 debe incluir también una muestra de núcleos
-de surcos para no corregir solo una condición.
+dudosos son controles, las correcciones deben aplicarse con el mismo criterio
+en surcos para no corregir solo una condición.
 
 ### Fase 5 · Medidas por núcleo (6 dic)
 
@@ -463,7 +461,7 @@ referencias a comandos retirados.
 | 3 · Posproceso | [Trello](https://trello.com/c/9fqIwzAJ) | Hecha. Admisión automática (2 dic): 493 admitidos, 11 por revisar y 2.173 excluidos; `30 um HDF 2` no apta |
 | 4 · Calibración y comparación | [Trello](https://trello.com/c/SyMmqfTc) | En curso: fracción provisional 0,5 aplicada a las 15 pilas (`refinado-f0.50`); 0,4 como sensibilidad |
 | Zona grabada | — | Hecha el 5 dic: 6 pilas con surcos marcadas y registro en `output/datos/zonas-surcos.json` |
-| Casquetes | — | Hecha el 5 dic: `sin-casquetes-f0.50` en las 15 pilas; 25 núcleos de RAW y G10 por revisar con vista 3D |
+| Casquetes | — | Hecha el 5 dic: `sin-casquetes-f0.50` en las 15 pilas; página con los 504 núcleos y 25 dudosos de RAW y G10 |
 | 5 · Medidas | [Trello](https://trello.com/c/WaRhva8g) | Pendiente |
 | 6 · Revisión | [Trello](https://trello.com/c/w0Exd1Kx) | Pendiente |
 | 7 · Integración | [Trello](https://trello.com/c/LYfruOib) | Pendiente |

@@ -56,6 +56,7 @@ kbd { font:12px ui-monospace,monospace; border:1px solid #c9ccce; border-bottom-
   <span style="flex:1"></span>
   <button id="descargar" class="principal" type="button">Descargar recortes.json</button>
   <label><input id="ver-mascara" type="checkbox" checked> Mostrar máscara</label>
+  <label><input id="solo-dudosos" type="checkbox"> Solo dudosos</label>
   <label><span>Importar</span><input id="importar" type="file" accept="application/json"></label>
 </nav>
 <p id="aviso" role="status" hidden style="margin:8px 0;padding:8px 12px;border-radius:8px;background:#dff3e6;color:#1f5f3a;font-weight:600"></p>
@@ -75,6 +76,8 @@ El perfil de la derecha ayuda: la línea de puntos marca la mitad del brillo má
 <p>· La vista 3D muestra el borde de la máscara: en <b>azul</b> lo que se conserva, en <b>gris</b> los planos fuera de
 las líneas y en <b>naranja</b> los casquetes que ya se quitaron automáticamente. Úsala para ver si queda algún pico o
 un trozo desplazado; los límites se fijan en los cortes laterales.</p>
+<p>· Revisa <b>todos</b> los núcleos: así se comprueba también que ninguno sean dos núcleos unidos. Los marcados con
+<b>⚠</b> son los dudosos (salto lateral entre planos, pico de área u otra incidencia); «Solo dudosos» los recorre primero.</p>
 <p>· <b>Descartar</b> solo si no es un núcleo, son dos núcleos pegados o la máscara en XY está claramente mal.
 La herramienta solo recorta: si ves núcleo fuera de las líneas, acéptalo y anótalo aparte.</p>
 </details>

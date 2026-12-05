@@ -8,7 +8,8 @@ lee ese archivo y quita de las máscaras los planos fuera de esos límites.
 Nunca añade vóxeles: solo recorta.
 
 Por defecto se parte de `sin-casquetes-f0.50` (ver `casquetes.py`) y
-`--solo-revisar` limita la página a los núcleos marcados para revisión.
+la página incluye todos los núcleos admitidos o por revisar, con los dudosos
+marcados. `--solo-revisar` limita la página a estos últimos.
 """
 
 from base64 import b64encode
@@ -151,7 +152,8 @@ def preparar(destino: Path = DESTINO, variante: str = VARIANTE, salidas: Path = 
             "window.datosPila=" + json.dumps(datos, ensure_ascii=False, separators=(",", ":")) + ";\n",
             encoding="utf-8")
         catalogo.append({"pila": datos["pila"], "serie": datos["serie"], "archivo": f"pilas/{nombre}.js",
-                         "n": len(datos["nucleos"]), "variante": variante})
+                         "n": len(datos["nucleos"]), "variante": variante,
+                         "dudosos": sum(n["analisis"] == "revisar" for n in datos["nucleos"])})
         print(f"{datos['pila']}: {len(datos['nucleos'])} núcleos", flush=True)
     (destino / "catalogo.js").write_text(
         "window.catalogo=" + json.dumps(catalogo, ensure_ascii=False) + ";\n", encoding="utf-8")
