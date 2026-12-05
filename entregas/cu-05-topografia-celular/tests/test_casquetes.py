@@ -51,6 +51,17 @@ class PruebasCasquetes(unittest.TestCase):
         self.assertLess(fila["casquetes"]["cambio_volumen_porcentaje"], 0)
         self.assertEqual(fila["analisis"], "admitido")
 
+    def test_exceso_z_tras_recortar(self):
+        """El exceso en Z sobre la FWHM se vuelve a decidir con la extensión que queda."""
+        etiquetas, (fila,) = nucleo_con_casquete()
+        fila = {**fila, "fwhm_z_um": 3.5, "incidencias": ["exceso_z_sobre_fwhm"]}
+        _, _, (despues,) = quitar(etiquetas, etiquetas.copy(), [fila], (1.0, 0.25, 0.25), razon_exceso_z=2.0)
+        self.assertNotIn("exceso_z_sobre_fwhm", despues["incidencias"])     # 6 µm / 3,5 µm < 2
+        _, _, (sigue,) = quitar(etiquetas, etiquetas.copy(), [{**fila, "fwhm_z_um": 2.5}], (1.0, 0.25, 0.25),
+                                razon_exceso_z=2.0)
+        self.assertIn("exceso_z_sobre_fwhm", sigue["incidencias"])          # 6 µm / 2,5 µm > 2
+        self.assertEqual(sigue["analisis"], "revisar")
+
     def test_marcas(self):
         """Un plano desplazado en medio del núcleo y un pico de área piden revisión."""
         mascara = np.zeros((5, 30, 30), bool)

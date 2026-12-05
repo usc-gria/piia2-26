@@ -11,7 +11,9 @@ Regla: desde cada extremo, quitar los planos cuya área sea menor que
 Solo se quitan planos completos de los extremos; nunca se añaden vóxeles ni se
 toca el contorno de los planos que quedan. Con el 10 %, el volumen baja un 1 %
 de mediana en RAW. No sustituye al refinado por intensidad: los límites del
-núcleo los sigue fijando la fracción 0,5.
+núcleo los fija el umbral del refinado. Con el umbral de borde
+(`refinado-borde-f0.50`, el origen por defecto) los planos que se quitan son
+sobre todo cromocentros sueltos por encima de la cara superior.
 
 Después se marcan para revisión los núcleos con un salto lateral grande entre
 planos consecutivos o con un plano intermedio mucho mayor que sus vecinos.
@@ -36,7 +38,7 @@ from ..datos.archivos import guardar_json, huella, verificar
 from .refinado import admision
 from .volumen import _tif
 
-ORIGEN = "refinado-f0.50"
+ORIGEN = "refinado-borde-f0.50"
 
 
 @dataclass(frozen=True)
@@ -85,8 +87,13 @@ def irregularidades(mascara: np.ndarray, espaciado_yx, parametros: ParametrosCas
 
 
 def quitar(refinadas: np.ndarray, suavizadas: np.ndarray, objetos: list[dict], espaciado,
-           parametros: ParametrosCasquetes = ParametrosCasquetes()) -> tuple[np.ndarray, np.ndarray, list[dict]]:
-    """Recortar los planos de casquete de cada objeto medible y actualizar su fila del informe."""
+           parametros: ParametrosCasquetes = ParametrosCasquetes(),
+           razon_exceso_z: float | None = None) -> tuple[np.ndarray, np.ndarray, list[dict]]:
+    """Recortar los planos de casquete de cada objeto medible y actualizar su fila del informe.
+
+    Con `razon_exceso_z` (la del refinado de origen) se vuelve a decidir
+    `exceso_z_sobre_fwhm` con la extensión que queda tras el recorte.
+    """
     espaciado = np.asarray(espaciado, dtype=float)
     voxel = float(np.prod(espaciado))
     refinadas, suavizadas = refinadas.copy(), suavizadas.copy()
@@ -119,12 +126,17 @@ def quitar(refinadas: np.ndarray, suavizadas: np.ndarray, objetos: list[dict], e
         conservada = mascara[inicio:fin + 1]
         n_refinado = int(conservada.sum())
         incidencias, medidas = irregularidades(conservada, espaciado[1:], parametros)
-        fila["incidencias"] = [n for n in fila["incidencias"] if n not in
-                               ("salto_lateral_entre_planos", "pico_de_area_intermedio")] + incidencias
+        recalculadas = ("salto_lateral_entre_planos", "pico_de_area_intermedio")
+        extension = (fin - inicio + 1) * float(espaciado[0])
+        if razon_exceso_z is not None and fila.get("fwhm_z_um"):
+            recalculadas += ("exceso_z_sobre_fwhm",)
+            if extension / fila["fwhm_z_um"] > razon_exceso_z:
+                incidencias.append("exceso_z_sobre_fwhm")
+        fila["incidencias"] = [n for n in fila["incidencias"] if n not in recalculadas] + incidencias
         antes = fila["volumen_refinado_um3"]
         fila.update(
             z_refinado=[int(z0), int(z1)], n_planos=fin - inicio + 1,
-            extension_z_um=float((fin - inicio + 1) * espaciado[0]),
+            extension_z_um=extension,
             relleno=n_refinado / (int(conservada.sum(axis=(1, 2)).max()) * (fin - inicio + 1)),
             volumen_refinado_um3=n_refinado * voxel, volumen_suavizado_um3=n_suave * voxel,
             cambio_suavizado_porcentaje=100 * (n_suave - n_refinado) / n_refinado,
@@ -148,7 +160,8 @@ def ejecutar(origen: Path, parametros: ParametrosCasquetes = ParametrosCasquetes
         raise ValueError(f"La salida {salida} está ocupada; usa una carpeta nueva.")
     refinadas, suavizadas, objetos = quitar(
         tifffile.imread(origen / "etiquetas-refinadas.tif"), tifffile.imread(origen / "etiquetas-suavizadas.tif"),
-        informe["objetos"], informe["espaciado_trabajo_um_zyx"], parametros)
+        informe["objetos"], informe["espaciado_trabajo_um_zyx"], parametros,
+        informe.get("parametros", {}).get("razon_exceso_z"))
     resultado = {
         **{k: v for k, v in informe.items() if k not in ("archivos", "objetos", "resumen_analisis")},
         "metodo": "sin_casquetes", "origen": {"carpeta": str(origen.resolve()),

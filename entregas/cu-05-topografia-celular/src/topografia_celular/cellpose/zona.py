@@ -33,7 +33,7 @@ import tifffile
 
 from ..configuracion import SALIDAS
 from ..datos.archivos import guardar_json, verificar
-from .recorte import VARIANTE, carpetas_cellpose
+from .recorte import VARIANTE, VARIANTES_POR_SERIE, carpetas_cellpose, variante_de
 
 WEB = Path(__file__).resolve().parent / "zona_web"
 DESTINO = SALIDAS / "datos" / "revision-3d" / "zona-surcos"
@@ -133,8 +133,9 @@ def proyeccion(senal: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return (normal * 255).astype(np.uint8), (np.sqrt(normal) * 255).astype(np.uint8)
 
 
-def preparar_pila(cellpose3d: Path, variante: str = VARIANTE) -> dict | None:
+def preparar_pila(cellpose3d: Path, variante: str | None = None) -> dict | None:
     """Imagen y centroides de una pila; None si el refinado la marca como no apta."""
+    variante = variante_de(cellpose3d, variante)
     informe, etiquetas, objetos = _objetos(cellpose3d, variante)
     if informe.get("pila_no_apta"):
         return None
@@ -152,12 +153,12 @@ def preparar_pila(cellpose3d: Path, variante: str = VARIANTE) -> dict | None:
     }
 
 
-def preparar(destino: Path = DESTINO, variante: str = VARIANTE, salidas: Path = SALIDAS) -> list[dict]:
+def preparar(destino: Path = DESTINO, variante: str | None = None, salidas: Path = SALIDAS) -> list[dict]:
     """Escribir la página y un archivo de datos por pila; sustituye solo los archivos generados."""
     (destino / "pilas").mkdir(parents=True, exist_ok=True)
     catalogo = []
     for cellpose3d in carpetas_cellpose(salidas):
-        if not (cellpose3d / variante / "refinado.json").is_file():
+        if not (cellpose3d / variante_de(cellpose3d, variante) / "refinado.json").is_file():
             continue
         datos = preparar_pila(cellpose3d, variante)
         if datos is None:
@@ -178,7 +179,7 @@ def preparar(destino: Path = DESTINO, variante: str = VARIANTE, salidas: Path = 
     return catalogo
 
 
-def aplicar(zonas: Path, variante: str = VARIANTE, salidas: Path = SALIDAS,
+def aplicar(zonas: Path, variante: str | None = None, salidas: Path = SALIDAS,
             registro: Path | None = None) -> list[dict]:
     """Guardar el registro común y `zona-surcos.json` en cada pila con los núcleos dentro y fuera.
 
@@ -190,9 +191,10 @@ def aplicar(zonas: Path, variante: str = VARIANTE, salidas: Path = SALIDAS,
     pendientes = dict(entrada["pilas"])
     validadas, resumen = {}, []
     for cellpose3d in carpetas_cellpose(salidas):
-        if not (cellpose3d / variante / "refinado.json").is_file():
+        variante_pila = variante_de(cellpose3d, variante)
+        if not (cellpose3d / variante_pila / "refinado.json").is_file():
             continue
-        informe, etiquetas, objetos = _objetos(cellpose3d, variante)
+        informe, etiquetas, objetos = _objetos(cellpose3d, variante_pila)
         pila = informe["pila"]
         if pila not in pendientes:
             continue
@@ -204,7 +206,7 @@ def aplicar(zonas: Path, variante: str = VARIANTE, salidas: Path = SALIDAS,
         fuera_ids = sorted(set(centros) - set(dentro_ids))
         validadas[pila] = {**zona, "condicion": condicion(cellpose3d), "serie": informe.get("serie")}
         fila = {"pila": pila, "condicion": condicion(cellpose3d), "modo": zona["modo"],
-                "variante": variante, "dentro": dentro_ids, "fuera": fuera_ids}
+                "variante": variante_pila, "dentro": dentro_ids, "fuera": fuera_ids}
         guardar_json(cellpose3d / "zona-surcos.json", {**fila, **zona})
         resumen.append(fila)
         print(f"{pila}: {zona['modo']}, {len(dentro_ids)} dentro y {len(fuera_ids)} fuera")
@@ -220,7 +222,7 @@ def principal(argumentos: list[str] | None = None) -> int:
     modo = interfaz.add_mutually_exclusive_group(required=True)
     modo.add_argument("--preparar", action="store_true", help="Generar la página para marcar zonas.")
     modo.add_argument("--aplicar", type=Path, metavar="ZONAS.JSON", help="Aplicar las zonas descargadas.")
-    interfaz.add_argument("--variante", default=VARIANTE)
+    interfaz.add_argument("--variante", help=f"Por defecto `{VARIANTE}`; en HDF `{VARIANTES_POR_SERIE['30-um']}`.")
     interfaz.add_argument("--destino", type=Path, default=DESTINO)
     opciones = interfaz.parse_args(argumentos)
     try:

@@ -3,8 +3,20 @@
 El borde en Z de Cellpose sigue el emborronamiento axial del microscopio: la
 máscara se alarga 3-6 µm por encima y por debajo de la anchura a media altura
 del perfil. Aquí se recorta cada núcleo con un umbral relativo a su propia
-intensidad, sin añadir nunca vóxeles fuera de la propuesta, y después se suaviza
-el contorno con un sigma físico pequeño. Cada paso queda registrado por objeto.
+intensidad y después se suaviza el contorno con un sigma físico pequeño. Cada
+paso queda registrado por objeto.
+
+Hay dos umbrales:
+
+- `percentil` (el original): `fraccion` × P90 del núcleo, sin salir de la
+  propuesta. En los planos de transición la propia propuesta de Cellpose se
+  queda en islas aunque el contorno del núcleo se vea nítido, y el umbral fijo
+  no tiene en cuenta que el fondo baja en los planos tenues.
+- `borde`: un vóxel es núcleo si su señal supera el fondo local de su plano más
+  `fraccion` del contraste entre nucleoplasma (mediana) y fondo. Con 0,5 es la
+  isosuperficie a media altura, el criterio habitual de borde de un objeto
+  emborronado, en XY y en Z a la vez. Puede crecer hasta `crecimiento_xy_um`
+  fuera de la huella de la propuesta, pero nunca entra en otro núcleo.
 """
 
 from dataclasses import asdict, dataclass
@@ -35,6 +47,10 @@ class ParametrosRefinado:
     razon_exceso_z: float = 2.0          # extensión en Z / FWHM; en el lote el P95 no pasa de 1,92
     solidez_minima: float = 0.6          # volumen / envolvente convexa; los núcleos RAW y G10 superan 0,7
     eje_menor_minimo_um: float = 2.5     # por debajo, lámina o fragmento (los núcleos miden ≥ 3 µm)
+    umbral: str = "percentil"            # "percentil" o "borde" (ver la cabecera del módulo)
+    erosion_interior_um: float = 1.0     # borde: el nucleoplasma se mide en la huella central erosionada
+    anillo_fondo_um: tuple[float, float] = (1.5, 4.0)  # borde: anillo alrededor de la huella para el fondo
+    crecimiento_xy_um: float = 1.5       # borde: cuánto puede salir de la huella XY de la propuesta
 
     def __post_init__(self):
         sigmas = np.asarray(self.sigma_senal_um_zyx)
@@ -51,6 +67,20 @@ class ParametrosRefinado:
                 or not 0 <= self.solidez_minima <= 1
                 or not np.isfinite(self.eje_menor_minimo_um) or self.eje_menor_minimo_um < 0):
             raise ValueError("Los límites de volumen, percentil, relleno, exceso en Z o forma son inválidos.")
+        anillo = np.asarray(self.anillo_fondo_um, dtype=float)
+        if self.umbral not in ("percentil", "borde") or (self.umbral == "borde" and f is None):
+            raise ValueError("El umbral debe ser `percentil` o `borde`, y `borde` necesita una fracción.")
+        if (anillo.shape != (2,) or not np.isfinite(anillo).all() or not 0 <= anillo[0] < anillo[1]
+                or not self.erosion_interior_um >= 0 or not self.crecimiento_xy_um >= 0):
+            raise ValueError("Los radios del umbral de borde son inválidos.")
+
+    @property
+    def sufijo(self) -> str:
+        """Nombre de la variante: `refinado-<sufijo>`."""
+        f = self.fraccion_intensidad
+        if f is None:
+            return "sin-recorte"
+        return f"f{f:.2f}" if self.umbral == "percentil" else f"borde-f{f:.2f}"
 
 
 def anchura_media_altura(perfil: np.ndarray, paso_um: float) -> float | None:
@@ -98,6 +128,39 @@ def recortar_por_intensidad(objeto: np.ndarray, senal: np.ndarray, espaciado,
     return conservado, {**datos, "componentes_tras_umbral": n}
 
 
+def umbral_de_borde(propuesta: np.ndarray, otros: np.ndarray, senal: np.ndarray, espaciado,
+                    parametros: ParametrosRefinado) -> tuple[np.ndarray, np.ndarray, dict]:
+    """Isosuperficie a `fraccion` entre el fondo local de cada plano y el nucleoplasma.
+
+    `propuesta` y `otros` (vóxeles de otros núcleos) son máscaras de la región. Se
+    devuelve la máscara, la zona en la que podía crecer y los niveles medidos.
+    """
+    paso = lambda um: max(1, int(round(um / espaciado[1])))
+    suave = ndi.gaussian_filter(senal, np.asarray(parametros.sigma_senal_um_zyx) / espaciado)
+    areas = propuesta.sum(axis=(1, 2))
+    huella = ndi.binary_fill_holes(propuesta[int(areas.argmax())])
+    interior = ndi.binary_erosion(huella, iterations=paso(parametros.erosion_interior_um))
+    if not interior.any():
+        interior = huella
+    dentro, fuera = parametros.anillo_fondo_um
+    anillo = (ndi.binary_dilation(huella, iterations=paso(fuera))
+              & ~ndi.binary_dilation(huella, iterations=paso(dentro)))
+    ajenos = ndi.binary_dilation(otros, structure=np.ones((1, 3, 3), bool), iterations=paso(0.5))
+    fondo = np.empty(len(suave))
+    for z, plano in enumerate(suave):
+        validos = anillo & ~ajenos[z]
+        fondo[z] = np.median(plano[validos]) if validos.sum() >= 20 else np.percentile(plano[~huella], 5)
+    contraste = np.median(suave[:, interior], axis=1) - fondo
+    pico = float(contraste.max())
+    permitido = ndi.binary_dilation(propuesta.any(axis=0), iterations=paso(parametros.crecimiento_xy_um))
+    permitido = permitido[None] & ~otros
+    datos = {"contraste_nucleoplasma": pico, "plano_contraste_maximo": int(contraste.argmax())}
+    if not pico > 0:
+        return np.zeros_like(propuesta), permitido, datos
+    umbral = fondo + parametros.fraccion_intensidad * pico
+    return (suave >= umbral[:, None, None]) & permitido, permitido, datos
+
+
 # Incidencias que sacan un objeto del análisis y las que solo piden revisarlo.
 EXCLUYENTES = ("toca_borde_xy", "toca_extremo_z", "eje_menor_insuficiente", "sin_senal",
                "volumen_inferior_al_minimo", "pila_no_apta")
@@ -143,6 +206,10 @@ def refinar(etiquetas: np.ndarray, senal: np.ndarray, espaciado,
     suavizadas = np.zeros_like(etiquetas)
     sigmas = np.maximum(parametros.sigma_senal_um_zyx, parametros.sigma_suavizado_um)
     margen = np.ceil(4 * sigmas / espaciado).astype(int) + 1
+    borde = parametros.umbral == "borde"
+    if borde:   # el anillo de fondo y el crecimiento tienen que caber en la región
+        alcance = max(parametros.anillo_fondo_um[1], parametros.crecimiento_xy_um) + 1
+        margen[1:] = np.maximum(margen[1:], np.ceil(alcance / espaciado[1:]).astype(int))
     informe = []
     for i, caja in enumerate(ndi.find_objects(etiquetas), start=1):
         if caja is None:
@@ -175,7 +242,21 @@ def refinar(etiquetas: np.ndarray, senal: np.ndarray, espaciado,
         sub_senal = senal[region].astype(np.float32, copy=False)
         if not np.isfinite(sub_senal).all():
             raise ValueError(f"La señal cerca del objeto {i} contiene valores no finitos.")
-        objeto, datos = recortar_por_intensidad(propuesta, sub_senal, espaciado, parametros)
+        if borde:
+            # Otros núcleos: su propuesta y lo que ya se haya asignado al refinar los anteriores.
+            otros = ((etiquetas[region] != 0) & ~propuesta) | (refinadas[region] != 0)
+            objeto, permitido, datos = umbral_de_borde(propuesta, otros, sub_senal, espaciado, parametros)
+            componentes, n = ndi.label(objeto)
+            if n > 1:
+                objeto = componentes == np.bincount(componentes.ravel())[1:].argmax() + 1
+            estructura_xy = ndi.generate_binary_structure(2, 1)[None]
+            objeto = ndi.binary_fill_holes(objeto, structure=estructura_xy) & permitido
+            datos["componentes_tras_umbral"] = n
+            fuera_propuesta = int((objeto & ~propuesta).sum())
+            datos["fuera_de_propuesta_porcentaje"] = 100 * fuera_propuesta / max(1, int(objeto.sum()))
+        else:
+            objeto, datos = recortar_por_intensidad(propuesta, sub_senal, espaciado, parametros)
+            permitido = propuesta
         # Varias componentes tras el umbral es lo habitual con nucléolos y colas: se registra, no es incidencia.
         fila.update(datos)
         if not objeto.any():
@@ -186,7 +267,7 @@ def refinar(etiquetas: np.ndarray, senal: np.ndarray, espaciado,
         etiquetas_refinadas = refinadas[region]
         etiquetas_refinadas[objeto] = i
         suave, _ = comparar(objeto, espaciado, parametros.sigma_suavizado_um, permitir_vacia=True)
-        suave = suave.astype(bool) & propuesta
+        suave = suave.astype(bool) & permitido
         etiquetas_suavizadas = suavizadas[region]
         etiquetas_suavizadas[suave] = i
         n_refinado, n_suave = int(objeto.sum()), int(suave.sum())
@@ -258,9 +339,7 @@ def ejecutar(entrada: Path, salida: Path | None = None,
     procedencia = json.loads(ruta_procedencia.read_text(encoding="utf-8"))
     verificar(entrada, {n: procedencia["archivos"][n] for n in ("entrada.tif", "etiquetas-propuesta.tif")})
     if salida is None:
-        f = parametros.fraccion_intensidad
-        sufijo = "sin-recorte" if f is None else f"f{f:.2f}"
-        salida = entrada / f"refinado-{sufijo}"
+        salida = entrada / f"refinado-{parametros.sufijo}"
     if salida.exists() and (not salida.is_dir() or any(salida.iterdir())):
         raise ValueError(f"La salida {salida} está ocupada; usa una carpeta nueva.")
     senal = tifffile.imread(entrada / "entrada.tif").astype(np.float32)
@@ -312,6 +391,8 @@ def principal(argumentos: list[str] | None = None) -> int:
     umbral.add_argument("--fraccion", type=float, default=ParametrosRefinado.fraccion_intensidad,
                         help="Fracción de la intensidad propia del núcleo para el borde en Z.")
     umbral.add_argument("--sin-recorte", action="store_true", help="Omitir el umbral de intensidad.")
+    interfaz.add_argument("--umbral", choices=("percentil", "borde"), default=ParametrosRefinado.umbral,
+                          help="`borde`: media altura entre fondo local y nucleoplasma (ver la cabecera).")
     interfaz.add_argument("--sigma", type=float, default=ParametrosRefinado.sigma_suavizado_um)
     interfaz.add_argument("--volumen-minimo", type=float, default=ParametrosRefinado.volumen_minimo_um3)
     interfaz.add_argument("--figura", action="store_true", help="Guardar los cortes XY, XZ e YZ de revisión.")
@@ -332,7 +413,7 @@ def principal(argumentos: list[str] | None = None) -> int:
             return 0
         parametros = ParametrosRefinado(volumen_minimo_um3=opciones.volumen_minimo,
                                         fraccion_intensidad=None if opciones.sin_recorte else opciones.fraccion,
-                                        sigma_suavizado_um=opciones.sigma)
+                                        sigma_suavizado_um=opciones.sigma, umbral=opciones.umbral)
         resultado = ejecutar(opciones.entrada, opciones.salida, parametros, figura=opciones.figura)
     except (ValueError, KeyError, OSError, MemoryError, RuntimeError) as error:
         print(f"Error: {error}", file=sys.stderr)

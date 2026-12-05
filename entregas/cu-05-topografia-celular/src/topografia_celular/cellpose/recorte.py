@@ -9,8 +9,9 @@ Sobre `sin-casquetes`, los límites también pueden ampliarse hasta donde llegab
 el refinado de origen: esos planos se recuperan de él. Nunca se añaden vóxeles
 que no estuvieran en el refinado.
 
-Por defecto se parte de `sin-casquetes-f0.50` (ver `casquetes.py`) y
-la página incluye todos los núcleos admitidos o por revisar, con los dudosos
+Por defecto se parte de `sin-casquetes-borde-f0.50`: el refinado con el umbral
+de borde a media altura (ver `refinado.py`) sin los casquetes de los extremos
+(ver `casquetes.py`). La página incluye todos los núcleos admitidos o por revisar, con los dudosos
 marcados. `--solo-revisar` limita la página a estos últimos.
 """
 
@@ -31,7 +32,11 @@ from ..configuracion import SALIDAS
 from ..datos.archivos import guardar_json, huella, verificar
 from .volumen import _tif
 
-VARIANTE = "sin-casquetes-f0.50"
+VARIANTE = "sin-casquetes-borde-f0.50"
+# HDF (20x en seco, 2 µm entre planos) solo admite medidas 2D: el emborronamiento
+# axial es mayor que el núcleo y el umbral de borde se extiende en Z. Conserva el
+# umbral por percentil, que fija el plano de área máxima igual que antes.
+VARIANTES_POR_SERIE = {"30-um": "sin-casquetes-f0.50"}
 WEB = Path(__file__).resolve().parent / "recorte_web"
 DESTINO = SALIDAS / "datos" / "revision-3d" / "recorte-z"
 MARGEN_XY_PX = 10
@@ -118,8 +123,14 @@ def carpetas_cellpose(salidas: Path = SALIDAS) -> list[Path]:
     return sorted(p.parent for p in (salidas / "datos").glob("*/*/*/cellpose3d/procedencia.json"))
 
 
-def preparar_pila(cellpose3d: Path, variante: str = VARIANTE, solo_revisar: bool = False) -> dict | None:
+def variante_de(cellpose3d: Path, variante: str | None = None) -> str:
+    """La variante pedida o, si no se pide ninguna, la de análisis de la serie de la pila."""
+    return variante or VARIANTES_POR_SERIE.get(cellpose3d.parent.parent.parent.name, VARIANTE)
+
+
+def preparar_pila(cellpose3d: Path, variante: str | None = None, solo_revisar: bool = False) -> dict | None:
     """Imágenes y metadatos de los núcleos admitidos o por revisar de una pila."""
+    variante = variante_de(cellpose3d, variante)
     carpeta = cellpose3d / variante
     informe = json.loads((carpeta / "refinado.json").read_text(encoding="utf-8"))
     if informe.get("pila_no_apta"):
@@ -182,14 +193,14 @@ def preparar_pila(cellpose3d: Path, variante: str = VARIANTE, solo_revisar: bool
             "nucleos": nucleos}
 
 
-def preparar(destino: Path = DESTINO, variante: str = VARIANTE, salidas: Path = SALIDAS,
+def preparar(destino: Path = DESTINO, variante: str | None = None, salidas: Path = SALIDAS,
              solo_revisar: bool = False, series: tuple[str, ...] | None = None) -> list[dict]:
     """Escribir la página y un archivo de datos por pila; sustituye solo los archivos generados."""
     destino.mkdir(parents=True, exist_ok=True)
     (destino / "pilas").mkdir(exist_ok=True)
     catalogo = []
     for cellpose3d in carpetas_cellpose(salidas):
-        if not (cellpose3d / variante / "refinado.json").is_file():
+        if not (cellpose3d / variante_de(cellpose3d, variante) / "refinado.json").is_file():
             continue
         if series and cellpose3d.parent.parent.parent.name not in series:
             continue
@@ -201,7 +212,7 @@ def preparar(destino: Path = DESTINO, variante: str = VARIANTE, salidas: Path = 
             "window.datosPila=" + json.dumps(datos, ensure_ascii=False, separators=(",", ":")) + ";\n",
             encoding="utf-8")
         catalogo.append({"pila": datos["pila"], "serie": datos["serie"], "archivo": f"pilas/{nombre}.js",
-                         "n": len(datos["nucleos"]), "variante": variante,
+                         "n": len(datos["nucleos"]), "variante": datos["variante"],
                          "dudosos": sum(n["analisis"] == "revisar" for n in datos["nucleos"])})
         print(f"{datos['pila']}: {len(datos['nucleos'])} núcleos", flush=True)
     (destino / "catalogo.js").write_text(
@@ -312,7 +323,7 @@ def principal(argumentos: list[str] | None = None) -> int:
     modo = interfaz.add_mutually_exclusive_group(required=True)
     modo.add_argument("--preparar", action="store_true", help="Generar la página de recorte.")
     modo.add_argument("--aplicar", type=Path, metavar="RECORTES.JSON", help="Aplicar los recortes descargados.")
-    interfaz.add_argument("--variante", default=VARIANTE)
+    interfaz.add_argument("--variante", help=f"Por defecto `{VARIANTE}`; en HDF `{VARIANTES_POR_SERIE['30-um']}`.")
     interfaz.add_argument("--destino", type=Path, default=DESTINO)
     interfaz.add_argument("--solo-revisar", action="store_true",
                           help="Incluir solo los núcleos marcados para revisión.")

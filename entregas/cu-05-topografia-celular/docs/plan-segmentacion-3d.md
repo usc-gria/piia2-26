@@ -206,7 +206,8 @@ a 43,27 µm³ (1,67 %); queda descartado por el filtro de 150 µm³.
 ### Fase 3 · Posproceso: fragmentos, borde en Z y suavizado (4 dic)
 
 **Objetivo:** convertir la propuesta en máscaras medibles sin añadir vóxeles
-fuera de la propuesta.
+fuera de la propuesta. El umbral de borde del 5 de diciembre (ver los casquetes
+en la fase 4) relaja esta condición para RAW y hMSC.
 
 1. **Volumen mínimo:** eliminar objetos de menos de 150 µm³ y registrarlos.
 2. **Borde en Z por intensidad:** para cada objeto, suavizar la señal
@@ -375,6 +376,55 @@ Las decisiones de cada variante se guardan aparte en el navegador. Como todos lo
 dudosos son controles, las correcciones deben aplicarse con el mismo criterio
 en surcos para no corregir solo una condición.
 
+**Umbral de borde a media altura (5 dic).** En la página se vio que en el
+núcleo 1 de `control 1` (hMSC) el «pico» no era un pico. En los planos
+13–16 y 23–25 el contorno del núcleo se ve nítido en el microscopio, pero la
+máscara se quedaba en islas alrededor de los cromocentros. Las causas:
+
+- La propuesta de Cellpose ya se queda corta en esos planos (en el plano 24,
+  4.385 px frente a unos 9.500 de la sección), y el refinado por percentil no
+  puede salir de ella.
+- El umbral es único para todo el núcleo (0,5 × P90) y no tiene en cuenta que
+  el fondo baja en los planos tenues.
+- Por encima del plano 26 se ve un disco del mismo tamaño o mayor, con el borde
+  cada vez más blando. Es luz desenfocada, no núcleo: la nitidez del borde
+  baja a la mitad en los planos 13 y 31.
+
+`refinado --umbral borde --fraccion 0.5` (salida `refinado-borde-f0.50/`) toma
+como núcleo los vóxeles cuya señal suavizada supera el fondo local de su plano
+más la mitad del contraste entre nucleoplasma (mediana de la huella central
+erosionada) y fondo (mediana de un anillo de 1,5–4 µm alrededor, sin otros
+núcleos). Es la isosuperficie a media altura, el criterio habitual de borde de
+un objeto emborronado, y fija a la vez el contorno XY y los límites en Z. Puede
+crecer hasta 1,5 µm fuera de la huella de la propuesta, nunca dentro de otro
+núcleo, y registra el porcentaje que queda fuera (`fuera_de_propuesta_porcentaje`;
+21 % en el núcleo del ejemplo). Después `casquetes` quita los extremos como antes
+(`sin-casquetes-borde-f0.50/`) y vuelve a decidir `exceso_z_sobre_fwhm` con la
+extensión que queda. Quedan por revisar 18 núcleos RAW y 2 de hMSC. Los planos de la cara superior siguen viéndose
+irregulares: la isosuperficie corta ahí una cara casi horizontal, y eso no sesga
+el volumen.
+
+Solo se aplica a RAW y hMSC (63x). En HDF (20x en seco, 2 µm entre planos) el
+emborronamiento axial supera el grosor del núcleo y la isosuperficie se alarga
+en Z (de 11 a 14 planos de mediana); allí solo se usan medidas 2D y se conserva
+`sin-casquetes-f0.50`. `VARIANTES_POR_SERIE` en `cellpose/recorte.py` fija la
+variante de cada serie para la página de recorte y las zonas.
+
+| Serie | Variante | Control (µm³) | Surco (µm³) | Surco/control |
+|---|---|---|---|---|
+| RAW | `sin-casquetes-f0.50` | 533 | 819 | +54 % |
+| RAW | `sin-casquetes-borde-f0.50` | 631 | 913 | +45 % |
+| hMSC | `sin-casquetes-f0.50` | 388 | 547 | +41 % |
+| hMSC | `sin-casquetes-borde-f0.50` | 570 | 692 | +21 % |
+
+Mediana de las medianas por imagen, con los núcleos admitidos o por revisar
+dentro de la zona grabada (RAW: 171 núcleos en 3 controles y 36 en 2 surcos;
+hMSC: 3 en 2 controles y 6 en 3 surcos). En RAW el efecto apenas cambia. En
+hMSC se reduce a la mitad, porque los núcleos de control, aplanados, tenían más
+planos de transición. Con tan pocos núcleos de hMSC, la cifra solo es
+orientativa. Las decisiones que se hubieran guardado en la página sobre
+`sin-casquetes-f0.50` no pasan a la nueva variante en RAW ni en hMSC.
+
 ### Fase 5 · Medidas por núcleo (6 dic)
 
 Una tabla por pila (`medidas.csv`) y otra por serie, con:
@@ -404,7 +454,8 @@ rotación ± 3 % e inclinación correcta ± 3°) y con un elipsoide emborronado
 ### Fase 6 · Revisión visual (7 dic)
 
 - Muestra aleatoria del 10 % por pila (mínimo 3, semilla 2026) más todos los
-  núcleos con incidencias. Partir de `sin-casquetes-f0.50`; la muestra debe
+  núcleos con incidencias. Partir de la variante de cada serie
+  (`VARIANTES_POR_SERIE`); la muestra debe
   cubrir controles y surcos por igual, porque las incidencias de casquete
   solo aparecen en controles.
 - Visor en napari (`topografia-microsam`) con la señal, las etiquetas editables
@@ -469,6 +520,7 @@ referencias a comandos retirados.
 | 4 · Calibración y comparación | [Trello](https://trello.com/c/SyMmqfTc) | En curso: fracción provisional 0,5 aplicada a las 15 pilas (`refinado-f0.50`); 0,4 como sensibilidad |
 | Zona grabada | — | Hecha el 5 dic: 6 pilas con surcos marcadas y registro en `output/datos/zonas-surcos.json` |
 | Casquetes | — | Hecha el 5 dic: `sin-casquetes-f0.50` en las 15 pilas; página con los 504 núcleos y 25 dudosos de RAW y G10 |
+| Umbral de borde | — | Hecho el 5 dic: `sin-casquetes-borde-f0.50` para RAW y hMSC; HDF sigue con `sin-casquetes-f0.50` |
 | 5 · Medidas | [Trello](https://trello.com/c/WaRhva8g) | Pendiente |
 | 6 · Revisión | [Trello](https://trello.com/c/w0Exd1Kx) | Pendiente |
 | 7 · Integración | [Trello](https://trello.com/c/LYfruOib) | Pendiente |
