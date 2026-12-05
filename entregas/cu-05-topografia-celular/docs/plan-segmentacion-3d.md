@@ -497,6 +497,34 @@ no sirve para el resultado. Sí muestra que el desenfoque axial afecta más a lo
 núcleos planos y que el volumen absoluto de hMSC tiene una incertidumbre de ese
 orden.
 
+**Revisión manual en Z (5 dic).** Se revisaron en la página los 504 núcleos de
+las 13 pilas. Las decisiones están en `output/datos/revision-3d/recorte-z/recortes-2026-12-05.json`,
+copia del archivo descargado. En `control 1` se actualizó la huella del refinado:
+la variante se regeneró después de marcarla solo para recalcular
+`exceso_z_sobre_fwhm`, y las máscaras y los límites son los mismos. La salida
+está en `recorte-manual-<variante>/` en cada pila.
+
+- **RAW:** se aceptaron todos los límites y se descartaron 2 núcleos de
+  `control raw` (19 y 59, con salto lateral entre planos).
+- **hMSC:** se ajustaron los límites de 5 núcleos: los dos de `control 1`, el de
+  `control 3`, el de `canales g10` y el 1 de `canales g10 3`. Se descartaron el
+  único núcleo de `canales g10 2` y el 12 de `canales g10 3`, que está fuera de
+  la zona. En el núcleo 1 de `control 1` el último plano baja de 28 a 26 y deja
+  fuera el cromocentro en foco del plano 28 (unos 25 µm³).
+- **HDF:** se aceptaron todos los límites y se descartaron 45 núcleos; solo
+  cuentan para las medidas 2D.
+
+| Serie | Antes de la revisión | Después de la revisión |
+|---|---|---|
+| RAW | 631 → 913 µm³, +45 % (171 y 36 núcleos) | 631 → 913 µm³, +45 % (169 y 36 núcleos) |
+| hMSC | 570 → 692 µm³, +21 % (3 y 6 núcleos) | 547 → 733 µm³, +34 % (3 y 5 núcleos) |
+
+Mediana de las medianas por imagen, control → surco, dentro de la zona grabada.
+En hMSC, el salto se debe sobre todo a que `canales g10 2` se queda sin núcleos y
+sale de la comparación. Con su núcleo, los recortes por sí solos darían +23 %.
+Con 2 imágenes por condición, el efecto de hMSC sigue siendo orientativo. El de
+RAW no cambia con la revisión.
+
 ### Fase 5 · Medidas por núcleo (6 dic)
 
 Una tabla por pila (`medidas.csv`) y otra por serie, con:
@@ -594,6 +622,7 @@ referencias a comandos retirados.
 | Casquetes | — | Hecha el 5 dic: `sin-casquetes-f0.50` en las 15 pilas; página con los 504 núcleos y 25 dudosos de RAW y G10 |
 | Umbral de borde | — | Hecho el 5 dic: `sin-casquetes-borde-f0.50` para RAW y hMSC; HDF sigue con `sin-casquetes-f0.50` |
 | Cromatina en foco | — | Hecha el 5 dic: ningún núcleo de RAW ni hMSC deja cromatina en foco fuera de los límites; marcada en la página |
+| Revisión manual en Z | — | Hecha el 5 dic: 504 núcleos revisados; `recorte-manual-<variante>/` en las 13 pilas |
 | 5 · Medidas | [Trello](https://trello.com/c/WaRhva8g) | Pendiente |
 | 6 · Revisión | [Trello](https://trello.com/c/w0Exd1Kx) | Pendiente |
 | 7 · Integración | [Trello](https://trello.com/c/LYfruOib) | Pendiente |
