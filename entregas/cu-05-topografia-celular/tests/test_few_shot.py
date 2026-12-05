@@ -43,6 +43,15 @@ class PruebasFewShot(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mismo bloque y protocolo"):
             preparar_solicitud(self.ejemplos, self.consulta, 2)
 
+    def test_tipo_celular(self):
+        """Un ejemplo de otro tipo celular no entra aunque comparta bloque y protocolo."""
+        for caso in (*self.ejemplos, self.consulta):
+            caso["tipo_celular"] = "macrófago murino RAW 264.7"
+        preparar_solicitud(self.ejemplos, self.consulta, 2)
+        self.ejemplos[1]["tipo_celular"] = "fibroblasto dérmico humano (HDF)"
+        with self.assertRaisesRegex(ValueError, "mismo tipo celular"):
+            preparar_solicitud(self.ejemplos, self.consulta, 2)
+
     def test_respuesta(self):
         """El contrato admite una abstención válida y detecta valores y citas inválidas."""
         solicitud = preparar_solicitud(self.ejemplos, self.consulta, 1)

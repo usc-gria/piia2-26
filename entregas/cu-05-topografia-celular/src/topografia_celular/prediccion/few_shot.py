@@ -69,6 +69,10 @@ def preparar_solicitud(ejemplos: list[dict], consulta: dict, k: int) -> dict:
         if (ejemplo["bloque"] != consulta["bloque"] or ejemplo["profundidad_um"] != profundidad
                 or not positivo(volumen)):
             raise ValueError("Cada ejemplo debe tener el mismo bloque y protocolo de medida que la consulta.")
+        # Cada tipo celular tiene un solo ancho de surco: mezclar tipos haría pasar
+        # la diferencia entre células por un efecto de la topografía.
+        if ejemplo.get("tipo_celular") != consulta.get("tipo_celular"):
+            raise ValueError("Los ejemplos deben ser del mismo tipo celular que la consulta.")
         contexto.append({"id_muestra": ejemplo["id_muestra"], "patron": descriptor(ejemplo),
                          "volumen_tramo_um3": volumen})
     contenido = {"objetivo": {"medida": "volumen_tramo_um3", "profundidad_um": profundidad},

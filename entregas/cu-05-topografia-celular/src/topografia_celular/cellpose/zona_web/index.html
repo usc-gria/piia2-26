@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zona grabada</title>
+<style>
+:root { --ink:#222326; --muted:#5e6168; --paper:#f8f8f5; --line:#ddded9; --blue:#418ff7; --amber:#e3a008;
+        --ok:#1f8a4c; --bad:#c0392b; }
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); background:var(--paper); font:15px/1.5 system-ui,sans-serif; }
+main { width:min(1280px,100%); margin:auto; padding:18px 16px 40px; }
+h1 { font-size:24px; margin:0 0 10px; }
+h2 { font-size:17px; margin:0; }
+p { margin:0; color:var(--muted); }
+nav, .card { background:white; border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+label { font-size:13px; font-weight:650; display:inline-flex; align-items:center; gap:6px; }
+select,button,input[type=text] { padding:6px 10px; min-height:36px; border:1px solid #bec3c5; border-radius:7px;
+  background:white; color:var(--ink); font:inherit; }
+button { cursor:pointer; }
+button.principal { background:var(--ink); color:white; border-color:var(--ink); }
+button.activo { border-color:var(--blue); background:#eaf2fe; }
+button:focus-visible,select:focus-visible,input:focus-visible { outline:2px solid #276bcd; outline-offset:2px; }
+#progreso { color:var(--muted); font-variant-numeric:tabular-nums; }
+.zona { display:grid; grid-template-columns:240px minmax(0,1fr); gap:12px; margin-top:12px; }
+#lista { max-height:720px; overflow:auto; padding:4px; }
+#lista button { display:flex; justify-content:space-between; gap:6px; width:100%; min-height:30px; margin:2px 0; padding:3px 8px;
+  border:1px solid transparent; background:none; text-align:left; }
+#lista button.activo { border-color:var(--blue); background:#eaf2fe; }
+#lista small { color:var(--muted); }
+.chip { font-size:12px; padding:0 7px; border-radius:99px; background:#eceee9; color:var(--muted); white-space:nowrap; }
+.chip.todo, .chip.poligonos { background:#dff3e6; color:var(--ok); }
+.chip.excluir { background:#fbe3e0; color:var(--bad); }
+.chip.pendiente { background:#fdf1d6; color:#8a5a00; }
+.cabecera { display:flex; flex-wrap:wrap; gap:6px 16px; align-items:baseline; }
+.lienzo { position:relative; background:#111; border-radius:4px; cursor:crosshair; margin-top:10px; max-width:100%; }
+.lienzo img, .lienzo canvas { position:absolute; inset:0; width:100%; height:100%; }
+.controles { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; margin-top:12px; }
+.ayuda { font-size:13px; margin-top:8px; }
+kbd { font:12px ui-monospace,monospace; border:1px solid #c9ccce; border-bottom-width:2px; border-radius:4px; padding:0 4px; background:#fafafa; }
+@media (max-width:760px) { .zona { grid-template-columns:1fr; } #lista { max-height:200px; } }
+</style>
+<script src="catalogo.js"></script>
+</head>
+<body>
+<main>
+<h1>Zona grabada por pila</h1>
+<nav>
+  <span id="progreso"></span>
+  <span style="flex:1"></span>
+  <label><input id="realzar" type="checkbox" checked> Realzar fondo</label>
+  <label><input id="ver-nucleos" type="checkbox" checked> Mostrar núcleos</label>
+  <label><span>Importar</span><input id="importar" type="file" accept="application/json"></label>
+  <button id="descargar" class="principal" type="button">Descargar zonas.json</button>
+</nav>
+<p id="aviso" role="status" hidden style="margin:8px 0;padding:8px 12px;border-radius:8px;background:#dff3e6;color:#1f5f3a;font-weight:600"></p>
+<details class="card" style="margin-top:10px" open>
+<summary><b>Cómo decidir</b></summary>
+<p>Solo cuentan como «surco» los núcleos que están <b>encima de la franja grabada</b>. A los lados de la franja,
+la fibra es lisa aunque esté en la misma imagen. Rodea la franja con un polígono: <b>clic</b> añade un vértice,
+<kbd>Intro</kbd> o doble clic cierra el polígono, <kbd>Retroceso</kbd> quita el último vértice y <kbd>Esc</kbd> cancela
+el polígono en curso. Puedes dibujar varios. Los puntos verdes quedan dentro y los rojos, fuera.</p>
+<p>· Si los surcos cubren todo el campo, pulsa <b>Todo el campo</b>. En los controles lisos es la opción por defecto;
+cámbiala solo para quitar zonas fuera del scaffold.</p>
+<p>· <b>Excluir pila</b> si no se distingue dónde está la franja. Anota el motivo en la nota.</p>
+<p>· «Realzar fondo» aplica una raíz cuadrada al contraste para que se vea el scaffold tenue. Las decisiones se guardan
+en este navegador; descarga el JSON al terminar.</p>
+</details>
+<div class="zona">
+  <section class="card"><div id="lista"></div></section>
+  <section class="card">
+    <div class="cabecera"><h2 id="titulo"></h2><span id="detalle"></span></div>
+    <div class="lienzo" id="lienzo"><img alt="Proyección de máximos de la pila"><canvas></canvas></div>
+    <div class="controles">
+      <button id="modo-todo" type="button">Todo el campo</button>
+      <button id="modo-excluir" type="button">Excluir pila</button>
+      <button id="cerrar" type="button">Cerrar polígono</button>
+      <button id="borrar" type="button">Borrar polígonos</button>
+      <label style="flex:1">Nota <input id="nota" type="text" style="flex:1"></label>
+      <button id="siguiente" class="principal" type="button">Siguiente pila</button>
+    </div>
+  </section>
+</div>
+</main>
+<script src="zona.js"></script>
+</body>
+</html>

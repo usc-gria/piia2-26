@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 import re
 from statistics import median
 
-from ..configuracion import SALIDAS
+from ..configuracion import SALIDAS, TIPOS_CELULARES
 from ..datos.archivos import guardar_json
 from .few_shot import positivo
 
@@ -83,6 +83,7 @@ def resumir_serie(ruta: Path, carpeta_serie: str, serie_um: int, bloque: str) ->
             "pila": pila,
             "grupo": grupo_por_carpeta(pila, carpeta_serie),
             "bloque": bloque,
+            "tipo_celular": TIPOS_CELULARES[carpeta_serie],
             "serie_um": serie_um,
             "condicion": condicion,
             "patron": {

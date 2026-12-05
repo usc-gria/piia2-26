@@ -22,4 +22,4 @@ auditar-pilas = "topografia_celular.datos.auditoria:principal"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"topografia_celular.cellpose" = ["recorte_web/*"]
+"topografia_celular.cellpose" = ["recorte_web/*", "zona_web/*"]
