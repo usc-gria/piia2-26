@@ -73,8 +73,13 @@ Por encima y por debajo suele haber un <b>halo difuso sin textura</b>: es emborr
 Si queda dentro de las líneas, haz clic a la altura donde termina el núcleo nítido y la línea más cercana salta ahí.</p>
 <p>· Si las líneas ya están bien, pulsa <b>Aceptar</b> (o <kbd>Intro</kbd>). Ante la duda, acepta: se queda el refinado.
 El perfil de la derecha ayuda: la línea de puntos marca la mitad del brillo máximo.</p>
+<p>· <b>Plano XY:</b> al pasar el ratón por los cortes laterales o el perfil se muestra la imagen del microscopio en ese
+plano (también con la rueda sobre XY, la barra o <kbd>AvPág</kbd>/<kbd>RePág</kbd>). El contorno azul es la máscara
+actual y el naranja, el casquete que se quitó. La línea blanca en los cortes laterales indica el plano mostrado.</p>
+<p>· Los límites pueden <b>ampliarse</b> hasta donde llegaba el refinado antes de quitar los casquetes: si en el plano XY
+el casquete tiene textura de cromatina continua con el núcleo, sube o baja la línea para conservarlo.</p>
 <p>· La vista 3D muestra el borde de la máscara: en <b>azul</b> lo que se conserva, en <b>gris</b> los planos fuera de
-las líneas y en <b>naranja</b> los casquetes que ya se quitaron automáticamente. Úsala para ver si queda algún pico o
+las líneas, en <b>naranja</b> los casquetes quitados y en <b>celeste</b> los casquetes que recuperas al ampliar los límites. Úsala para ver si queda algún pico o
 un trozo desplazado; los límites se fijan en los cortes laterales.</p>
 <p>· Revisa <b>todos</b> los núcleos: así se comprueba también que ninguno sean dos núcleos unidos. Los marcados con
 <b>⚠</b> son los dudosos (salto lateral entre planos, pico de área u otra incidencia); «Solo dudosos» los recorre primero.</p>
@@ -90,7 +95,8 @@ La herramienta solo recorta: si ves núcleo fuera de las líneas, acéptalo y an
       <div class="vista"><b>Lateral XZ</b><div class="lienzo" id="xz"><img alt="Corte XZ"><img alt=""><canvas></canvas></div></div>
       <div class="vista"><b>Lateral YZ</b><div class="lienzo" id="yz"><img alt="Corte YZ"><img alt=""><canvas></canvas></div></div>
       <div class="vista"><b>Perfil de intensidad</b><div class="lienzo" id="perfil" style="background:white;border:1px solid var(--line)"><canvas></canvas></div></div>
-      <div class="vista"><b id="xy-titulo">XY</b><div class="lienzo" id="xy" style="cursor:default"><img alt="Corte XY"><img alt=""></div></div>
+      <div class="vista"><b id="xy-titulo">XY</b><div class="lienzo" id="xy" style="cursor:ns-resize"><canvas></canvas></div>
+        <input id="plano-xy" type="range" step="1" style="width:100%" aria-label="Plano XY"></div>
       <div class="vista"><b>3D (arrastra para girar; doble clic: vista lateral)</b>
         <div id="vista3d" style="position:relative;width:320px;height:320px;border-radius:4px;overflow:hidden;cursor:grab">
           <canvas width="320" height="320" style="width:320px;height:320px"></canvas></div></div>

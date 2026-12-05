@@ -364,6 +364,13 @@ comprobar también que ninguno sean dos núcleos unidos. Los dudosos llevan ⚠,
 el selector de pila indica cuántos hay y «Solo dudosos» los recorre primero.
 `--solo-revisar` y `--series` permiten generar una página reducida.
 
+Los límites se pueden **ampliar** hasta donde llegaba el refinado 0,5 antes de
+quitar los casquetes: al aplicar, esos planos se recuperan del refinado de
+origen, nunca de más allá. Para decidirlo, el plano XY muestra la señal del
+microscopio en el plano bajo el ratón (cortes laterales, perfil, rueda, barra o
+`AvPág`/`RePág`), con el contorno actual en azul y el casquete quitado en naranja.
+Con los mosaicos de planos, la página ocupa unos 45 MB en local.
+
 Las decisiones de cada variante se guardan aparte en el navegador. Como todos los
 dudosos son controles, las correcciones deben aplicarse con el mismo criterio
 en surcos para no corregir solo una condición.

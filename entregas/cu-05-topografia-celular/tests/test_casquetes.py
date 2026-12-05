@@ -9,7 +9,7 @@ import numpy as np
 import tifffile
 
 from test_recorte import pila_refinada
-from topografia_celular.cellpose.recorte import preparar_pila
+from topografia_celular.cellpose.recorte import aplicar, preparar_pila, restaurar_planos
 from topografia_celular.cellpose.casquetes import (
     ParametrosCasquetes, ejecutar, irregularidades, limites_sin_casquetes, quitar)
 
@@ -84,6 +84,46 @@ class PruebasCasquetes(unittest.TestCase):
             self.assertEqual(bool(n1["casquetes_quitados"]),
                              n1["casquetes"]["planos_abajo"] + n1["casquetes"]["planos_arriba"] > 0)
             self.assertEqual(preparar_pila(origen.parent, "sin-casquetes-sin-recorte", solo_revisar=True)["nucleos"], [])
+
+    def test_restaurar(self):
+        """Al ampliar los límites vuelven los vóxeles del origen en esos planos, y solo ellos."""
+        origen = np.zeros((6, 4, 4), dtype=np.uint16)
+        origen[0:6, 1:3, 1:3] = 1
+        origen[0, 0, 0] = 2                       # vóxel de otro núcleo: no se toca
+        actual = origen.copy()
+        actual[[0, 5]] = np.where(actual[[0, 5]] == 1, 0, actual[[0, 5]])
+        restaurado = restaurar_planos(actual, origen, {1: {"estado": "ajustado", "z_inicio": 0, "z_fin": 4}})
+        np.testing.assert_array_equal(restaurado[0:5], origen[0:5])
+        self.assertFalse((restaurado[5] == 1).any())
+        self.assertTrue(np.all((restaurado == 0) | (restaurado == origen)))
+
+    def test_ampliar_al_aplicar(self):
+        """Un recorte que recupera el casquete se aplica; uno que sale del origen se rechaza."""
+        with tempfile.TemporaryDirectory() as temporal:
+            origen = pila_refinada(Path(temporal)) / "refinado-sin-recorte"
+            ejecutar(origen)
+            cellpose3d = origen.parent
+            datos = preparar_pila(cellpose3d, "sin-casquetes-sin-recorte")
+            n1 = datos["nucleos"][0]
+            self.assertLess(n1["z_origen"][0], n1["z_refinado"][0])
+            self.assertEqual(n1["planos_xy"]["columnas"] >= 1, True)
+            recortes = {"pilas": {"control raw": {
+                "refinado": datos["refinado"], "sha256_refinado": datos["sha256_refinado"],
+                "nucleos": {"1": {"estado": "ajustado", "z_inicio": n1["z_origen"][0], "z_fin": n1["z_origen"][1]}}}}}
+            ruta = Path(temporal) / "recortes.json"
+            ruta.write_text(json.dumps(recortes))
+            (resultado,) = aplicar(ruta)
+            fila = resultado["nucleos"][0]
+            self.assertGreater(fila["volumen_despues_um3"], fila["volumen_antes_um3"])
+            esperado = tifffile.imread(origen / "etiquetas-refinadas.tif") == 1
+            obtenido = tifffile.imread(cellpose3d / "recorte-manual-sin-casquetes-sin-recorte"
+                                       / "etiquetas-refinadas.tif") == 1
+            np.testing.assert_array_equal(obtenido, esperado)
+
+            recortes["pilas"]["control raw"]["nucleos"]["1"]["z_inicio"] = n1["z_origen"][0] - 1
+            ruta.write_text(json.dumps(recortes))
+            with self.assertRaisesRegex(ValueError, "sale del refinado de origen"):
+                aplicar(ruta)
 
 
 if __name__ == "__main__":

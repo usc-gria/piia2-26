@@ -5,7 +5,9 @@ YZ con la máscara refinada, su perfil de intensidad y una vista 3D giratoria de
 la superficie. La persona que revisa fija el primer y el último plano con
 núcleo visible (o descarta el núcleo) y descarga `recortes.json`. `--aplicar`
 lee ese archivo y quita de las máscaras los planos fuera de esos límites.
-Nunca añade vóxeles: solo recorta.
+Sobre `sin-casquetes`, los límites también pueden ampliarse hasta donde llegaba
+el refinado de origen: esos planos se recuperan de él. Nunca se añaden vóxeles
+que no estuvieran en el refinado.
 
 Por defecto se parte de `sin-casquetes-f0.50` (ver `casquetes.py`) y
 la página incluye todos los núcleos admitidos o por revisar, con los dudosos
@@ -62,15 +64,54 @@ def _png(gris: np.ndarray) -> str:
     return "data:image/png;base64," + b64encode(buffer.getvalue()).decode()
 
 
-def _contorno(mascara: np.ndarray) -> str:
-    """Capa RGBA transparente con el borde de la máscara."""
+AZUL, NARANJA = (65, 143, 247, 255), (227, 160, 8, 255)
+
+
+def _contorno(mascara: np.ndarray, quitada: np.ndarray | None = None) -> str:
+    """Capa RGBA transparente con el borde de la máscara y, en naranja, el de lo quitado."""
     from PIL import Image
 
     rgba = np.zeros((*mascara.shape, 4), dtype=np.uint8)
-    rgba[mascara & ~ndi.binary_erosion(mascara)] = (65, 143, 247, 255)
+    if quitada is not None and quitada.any():
+        rgba[quitada & ~ndi.binary_erosion(quitada)] = NARANJA
+    rgba[mascara & ~ndi.binary_erosion(mascara)] = AZUL
     buffer = BytesIO()
     Image.fromarray(rgba, "RGBA").save(buffer, format="PNG", optimize=True)
     return "data:image/png;base64," + b64encode(buffer.getvalue()).decode()
+
+
+def _mosaico(planos: np.ndarray) -> tuple[np.ndarray, int]:
+    """Colocar los planos (Z, Y, X) en una rejilla; devuelve la imagen y el número de columnas."""
+    n, alto, ancho = planos.shape[:3]
+    columnas = int(np.ceil(np.sqrt(n * alto / max(ancho, 1))))
+    columnas = max(1, min(n, columnas))
+    filas = int(np.ceil(n / columnas))
+    rejilla = np.zeros((filas * alto, columnas * ancho, *planos.shape[3:]), dtype=planos.dtype)
+    for k, plano in enumerate(planos):
+        f, c = divmod(k, columnas)
+        rejilla[f * alto:(f + 1) * alto, c * ancho:(c + 1) * ancho] = plano
+    return rejilla, columnas
+
+
+def _png_rgba(rgba: np.ndarray) -> str:
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.fromarray(rgba, "RGBA").save(buffer, format="PNG", optimize=True)
+    return "data:image/png;base64," + b64encode(buffer.getvalue()).decode()
+
+
+def planos_xy(gris: np.ndarray, mascara: np.ndarray, quitada: np.ndarray) -> dict:
+    """Mosaico de todos los planos de la ventana con su contorno, para recorrerlos en la página."""
+    contornos = np.zeros((*mascara.shape, 4), dtype=np.uint8)
+    for k in range(len(mascara)):
+        for capa, color in ((quitada[k], NARANJA), (mascara[k], AZUL)):
+            if capa.any():
+                contornos[k][capa & ~ndi.binary_erosion(capa)] = color
+    imagen, columnas = _mosaico(gris)
+    capas, _ = _mosaico(contornos)
+    return {"imagen": _png(imagen), "contornos": _png_rgba(capas), "columnas": columnas,
+            "alto": int(gris.shape[1]), "ancho": int(gris.shape[2])}
 
 
 def carpetas_cellpose(salidas: Path = SALIDAS) -> list[Path]:
@@ -96,7 +137,11 @@ def preparar_pila(cellpose3d: Path, variante: str = VARIANTE, solo_revisar: bool
             continue
         caja = cajas[o["id"] - 1]
         z0, z1 = o["z_refinado"]
-        zr = slice(max(0, z0 - MARGEN_Z_PLANOS), min(etiquetas.shape[0], z1 + 1 + MARGEN_Z_PLANOS))
+        # Los límites pueden ampliarse hasta donde llegaba el refinado antes de quitar casquetes.
+        casquetes = o.get("casquetes") or {}
+        z_origen = [z0 - casquetes.get("planos_abajo", 0), z1 + casquetes.get("planos_arriba", 0)]
+        zr = slice(max(0, z_origen[0] - MARGEN_Z_PLANOS),
+                   min(etiquetas.shape[0], z_origen[1] + 1 + MARGEN_Z_PLANOS))
         yr = slice(max(0, caja[1].start - MARGEN_XY_PX), min(etiquetas.shape[1], caja[1].stop + MARGEN_XY_PX))
         xr = slice(max(0, caja[2].start - MARGEN_XY_PX), min(etiquetas.shape[2], caja[2].stop + MARGEN_XY_PX))
         mascara = etiquetas[zr, yr, xr] == o["id"]
@@ -104,26 +149,30 @@ def preparar_pila(cellpose3d: Path, variante: str = VARIANTE, solo_revisar: bool
         bajo, alto = np.percentile(sub, (1, 99.8))
         gris = (np.clip((sub - bajo) / max(alto - bajo, 1), 0, 1) * 255).astype(np.uint8)
         cz = int(np.argmax(mascara.sum(axis=(1, 2))))
-        # Proyección de máximos sobre la huella del núcleo: muestra toda su extensión
-        # en Z, también la de partes inclinadas que no pasan por el centro.
-        dentro = np.where(mascara.any(axis=0), gris, 0)
+        quitada = (np.zeros_like(mascara) if origen is None
+                   else (np.asarray(origen[zr, yr, xr]) == o["id"]) & ~mascara)
+        # Proyección de máximos sobre la huella del núcleo (y de lo quitado): muestra toda
+        # su extensión en Z, también la de partes inclinadas que no pasan por el centro.
+        dentro = np.where((mascara | quitada).any(axis=0), gris, 0)
         proy_xz, proy_yz = dentro.max(axis=1), dentro.max(axis=2)
         huella_xy = mascara.any(axis=0)
         perfil = sub[:, huella_xy].mean(axis=1)
         # Superficie para la vista 3D: borde de la máscara y, si los hay, los casquetes quitados.
         superficie = _puntos(mascara & ~ndi.binary_erosion(mascara), PUNTOS_SUPERFICIE)
-        quitados = [] if origen is None else _puntos(
-            (np.asarray(origen[zr, yr, xr]) == o["id"]) & ~mascara, PUNTOS_CASQUETE)
+        quitados = _puntos(quitada, PUNTOS_CASQUETE)
         # Z hacia arriba: la primera fila de la imagen es el plano más alto.
         nucleos.append({
             "id": o["id"], "analisis": o["analisis"], "incidencias": o["incidencias"],
-            "z_refinado": [z0, z1], "z_ventana": [zr.start, zr.stop - 1],
+            "z_refinado": [z0, z1], "z_origen": z_origen, "z_ventana": [zr.start, zr.stop - 1],
             "volumen_um3": round(o["volumen_refinado_um3"], 1),
             "fwhm_z_um": None if o.get("fwhm_z_um") is None else round(o["fwhm_z_um"], 2),
             "perfil": [round(float(v), 1) for v in perfil],
-            "xz": _png(proy_xz[::-1]), "xz_mascara": _contorno(mascara.any(axis=1)[::-1]),
-            "yz": _png(proy_yz[::-1]), "yz_mascara": _contorno(mascara.any(axis=2)[::-1]),
-            "xy": _png(gris[cz]), "xy_mascara": _contorno(mascara[cz]), "xy_z": zr.start + cz,
+            "xz": _png(proy_xz[::-1]),
+            "xz_mascara": _contorno(mascara.any(axis=1)[::-1], quitada.any(axis=1)[::-1]),
+            "yz": _png(proy_yz[::-1]),
+            "yz_mascara": _contorno(mascara.any(axis=2)[::-1], quitada.any(axis=2)[::-1]),
+            "xy_z": zr.start + cz,
+            "planos_xy": planos_xy(gris, mascara, quitada),
             "superficie": superficie, "casquetes_quitados": quitados,
             "casquetes": o.get("casquetes"), "salto_lateral_max_um": o.get("salto_lateral_max_um"),
         })
@@ -162,6 +211,24 @@ def preparar(destino: Path = DESTINO, variante: str = VARIANTE, salidas: Path = 
     return catalogo
 
 
+def restaurar_planos(etiquetas: np.ndarray, origen: np.ndarray, decisiones: dict[int, dict]) -> np.ndarray:
+    """Devolver al núcleo los planos de su refinado de origen que caen dentro de los nuevos límites.
+
+    Solo se recuperan vóxeles que el origen asignaba a ese núcleo y que siguen libres;
+    nunca se añade nada que no estuviera en el refinado de origen.
+    """
+    resultado = etiquetas.copy()
+    for identificador, decision in decisiones.items():
+        if decision["estado"] != "ajustado":
+            continue
+        z0, z1 = int(decision["z_inicio"]), int(decision["z_fin"])
+        for z in range(max(0, z0), min(etiquetas.shape[0], z1 + 1)):
+            libre = (origen[z] == identificador) & (resultado[z] == 0)
+            if libre.any():
+                resultado[z][libre] = identificador
+    return resultado
+
+
 def aplicar_limites(etiquetas: np.ndarray, decisiones: dict[int, dict]) -> np.ndarray:
     """Quitar los planos fuera de [z_inicio, z_fin] o el objeto entero si se descartó."""
     resultado = etiquetas.copy()
@@ -191,6 +258,19 @@ def aplicar(recortes: Path, salidas: Path = SALIDAS) -> list[dict]:
             raise ValueError(f"{pila}: el refinado ha cambiado desde que se prepararon los recortes.")
         verificar(carpeta, informe["archivos"])
         decisiones = {int(k): v for k, v in datos["nucleos"].items() if v["estado"] in ("ajustado", "descartado")}
+        # En `sin-casquetes`, los límites pueden llegar hasta el refinado de origen, no más allá.
+        origen = Path(informe["origen"]["carpeta"]) if informe.get("metodo") == "sin_casquetes" else None
+        if origen is not None:
+            informe_origen = json.loads((origen / "refinado.json").read_text(encoding="utf-8"))
+            if huella(origen / "refinado.json") != informe["origen"]["sha256_refinado"]:
+                raise ValueError(f"{pila}: el refinado de origen ha cambiado.")
+            verificar(origen, informe_origen["archivos"])
+            limites_origen = {o["id"]: o.get("z_refinado") for o in informe_origen["objetos"]}
+            for identificador, decision in decisiones.items():
+                permitido = limites_origen.get(identificador)
+                if decision["estado"] == "ajustado" and (permitido is None or not (
+                        permitido[0] <= int(decision["z_inicio"]) and int(decision["z_fin"]) <= permitido[1])):
+                    raise ValueError(f"{pila}: el núcleo {identificador} sale del refinado de origen.")
         espaciado = np.asarray(informe["espaciado_trabajo_um_zyx"], float)
         voxel = float(np.prod(espaciado))
         salida = carpeta.parent / f"recorte-manual-{carpeta.name.removeprefix('refinado-')}"
@@ -203,6 +283,8 @@ def aplicar(recortes: Path, salidas: Path = SALIDAS) -> list[dict]:
             destino.mkdir()
             for nombre in ("etiquetas-refinadas.tif", "etiquetas-suavizadas.tif"):
                 etiquetas = tifffile.imread(carpeta / nombre)
+                if origen is not None:
+                    etiquetas = restaurar_planos(etiquetas, tifffile.imread(origen / nombre), decisiones)
                 recortadas = aplicar_limites(etiquetas, decisiones)
                 _tif(destino / nombre, recortadas)
                 if nombre == "etiquetas-refinadas.tif":

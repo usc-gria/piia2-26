@@ -7,6 +7,9 @@ let datos = null;      // pila cargada (window.datosPila)
 let indice = 0;        // núcleo visible
 let limites = null;    // { z_inicio, z_fin } del núcleo visible
 let geometria = null;  // escala de dibujo del núcleo visible
+let planoXY = null;    // plano mostrado en la vista XY
+const mosaico = { imagen: new Image(), contornos: new Image() };
+const rango = n => n.z_origen || n.z_refinado;  // hasta dónde pueden llegar los límites
 
 // Cada variante guarda sus decisiones aparte; la clave antigua se conserva para el refinado 0,5.
 const clave = (pila, variante) => !variante || variante === "refinado-f0.50"
@@ -80,8 +83,14 @@ function mostrar(i) {
   const filas = n.z_ventana[1] - n.z_ventana[0] + 1;
   const aspecto = dz / dy;
   const anchos = {};
-  let pendientes = 4;
-  for (const v of ["xz", "yz", "xy"]) {
+  // Antes del bucle: con imágenes en caché, `maquetar` se ejecuta dentro de él.
+  planoXY = n.xy_z;
+  const m = n.planos_xy;
+  mosaico.imagen.onload = mosaico.contornos.onload = () => dibujarXY();
+  mosaico.imagen.src = m.imagen; mosaico.contornos.src = m.contornos;
+  $("plano-xy").min = n.z_ventana[0]; $("plano-xy").max = n.z_ventana[1]; $("plano-xy").value = planoXY;
+  let pendientes = 2;
+  for (const v of ["xz", "yz"]) {
     const [gris, mascara] = $(v).querySelectorAll("img");
     const listo = () => { anchos[v] = gris.naturalWidth; anchos[v + "_alto"] = gris.naturalHeight; if (--pendientes === 0) maquetar(); };
     mascara.src = n[v + "_mascara"];
@@ -89,23 +98,24 @@ function mostrar(i) {
     if (gris.src === n[v] && gris.complete) { gris.onload = null; listo(); }
     else { gris.onload = listo; gris.src = n[v]; }
   }
-  pendientes--;  // el perfil no tiene imagen
   function maquetar() {
     const escala = Math.min(6, ALTO_MAX / (filas * aspecto), 360 / Math.max(anchos.xz, anchos.yz));
     geometria = { filas, alto: aspecto * escala, z_alto: n.z_ventana[1] };
     preparar($("xz"), anchos.xz, filas, aspecto, escala);
     preparar($("yz"), anchos.yz, filas, aspecto, escala);
     preparar($("perfil"), 120 / escala, filas, aspecto, escala);
-    const escalaXY = Math.min(4, 200 / Math.max(anchos.xy, anchos.xy_alto));
-    $("xy").style.width = Math.round(anchos.xy * escalaXY) + "px";
-    $("xy").style.height = Math.round(anchos.xy_alto * escalaXY) + "px";
+    const escalaXY = Math.min(6, 260 / Math.max(m.ancho, m.alto));
+    const lienzoXY = $("xy"), canvasXY = lienzoXY.querySelector("canvas");
+    lienzoXY.style.width = Math.round(m.ancho * escalaXY) + "px";
+    lienzoXY.style.height = Math.round(m.alto * escalaXY) + "px";
+    canvasXY.width = Math.round(m.ancho * escalaXY); canvasXY.height = Math.round(m.alto * escalaXY);
     dibujar();
   }
   $("titulo").textContent = `Núcleo ${n.id}`;
   $("detalle").textContent = `${n.analisis} · ${formato.format(n.volumen_um3)} µm³ refinado` +
     (n.fwhm_z_um != null ? ` · anchura del perfil a media altura ${formato.format(n.fwhm_z_um)} µm` : "");
   $("incidencias").textContent = n.incidencias.length ? "Incidencias: " + n.incidencias.join(", ") : "";
-  $("xy-titulo").textContent = `XY (plano ${n.xy_z})`;
+
   const c = n.casquetes;
   $("casquetes").textContent = c ? `Casquetes quitados: ${c.planos_abajo} abajo y ${c.planos_arriba} arriba ` +
     `(${formato.format(c.cambio_volumen_porcentaje)} % de volumen)` +
@@ -114,14 +124,37 @@ function mostrar(i) {
   lista();
 }
 
+function dibujarXY() {
+  const n = datos.nucleos[indice], m = n.planos_xy;
+  const canvas = $("xy").querySelector("canvas"), g = canvas.getContext("2d");
+  if (!m || !canvas.width || !mosaico.imagen.complete) return;
+  const k = planoXY - n.z_ventana[0];
+  const sx = (k % m.columnas) * m.ancho, sy = Math.floor(k / m.columnas) * m.alto;
+  g.imageSmoothingEnabled = false;
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(mosaico.imagen, sx, sy, m.ancho, m.alto, 0, 0, canvas.width, canvas.height);
+  if ($("ver-mascara").checked && mosaico.contornos.complete)
+    g.drawImage(mosaico.contornos, sx, sy, m.ancho, m.alto, 0, 0, canvas.width, canvas.height);
+  const dentro = limites && planoXY >= limites.z_inicio && planoXY <= limites.z_fin;
+  $("xy-titulo").textContent = `XY · plano ${planoXY} · ${dentro ? "se conserva" : "fuera de los límites"}`;
+  $("plano-xy").value = planoXY;
+}
+function verPlano(z) {
+  const n = datos.nucleos[indice];
+  const nuevo = Math.max(n.z_ventana[0], Math.min(n.z_ventana[1], Math.round(z)));
+  if (nuevo === planoXY) return;
+  planoXY = nuevo; dibujar();
+}
+
 function dibujar() {
   const n = datos.nucleos[indice];
   vista3d.dibujar();
+  dibujarXY();
   const g = geometria;
   const y = z => (g.z_alto - z) * g.alto;            // borde superior del plano z
   $("z-inicio").value = limites.z_inicio; $("z-fin").value = limites.z_fin;
-  $("z-inicio").min = $("z-fin").min = n.z_refinado[0];
-  $("z-inicio").max = $("z-fin").max = n.z_refinado[1];
+  $("z-inicio").min = $("z-fin").min = rango(n)[0];
+  $("z-inicio").max = $("z-fin").max = rango(n)[1];
   const dz = datos.espaciado_um_zyx[0];
   $("grosor").textContent = `${limites.z_fin - limites.z_inicio + 1} planos · ${formato.format((limites.z_fin - limites.z_inicio + 1) * dz)} µm`;
   for (const v of ["xz", "yz", "perfil"]) {
@@ -147,12 +180,17 @@ function dibujar() {
     for (const yy of [y(limites.z_fin), y(limites.z_inicio - 1)]) {
       ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(c.width, yy); ctx.stroke();
     }
+    if (planoXY != null) {   // plano que se ve en XY
+      const yy = y(planoXY) + g.alto / 2;
+      ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(c.width, yy); ctx.stroke(); ctx.setLineDash([]);
+    }
   }
 }
 
 function fijar(campo, valor) {
   const n = datos.nucleos[indice];
-  valor = Math.max(n.z_refinado[0], Math.min(n.z_refinado[1], Math.round(valor)));
+  valor = Math.max(rango(n)[0], Math.min(rango(n)[1], Math.round(valor)));
   if (campo === "z_inicio") limites.z_inicio = Math.min(valor, limites.z_fin);
   else limites.z_fin = Math.max(valor, limites.z_inicio);
   dibujar();
@@ -261,7 +299,7 @@ const vista3d = (() => {
     for (const q of proyectados) {
       const luz = 0.45 + 0.55 * (1 - (q.prof - minimo) / rango);
       const fuera = q.p.plano < limites.z_inicio || q.p.plano > limites.z_fin;
-      const [r, gr, b] = q.p.quitado ? [227, 160, 8] : fuera ? [120, 120, 120] : [65, 143, 247];
+      const [r, gr, b] = q.p.quitado ? (fuera ? [227, 160, 8] : [140, 210, 255]) : fuera ? [120, 120, 120] : [65, 143, 247];
       g.fillStyle = `rgb(${r * luz | 0},${gr * luz | 0},${b * luz | 0})`;
       g.fillRect(q.u - 1.5, q.v - 1.5, 3, 3);
     }
@@ -284,11 +322,20 @@ $("pila").replaceChildren(...window.catalogo.map((c, i) =>
   new Option(`${c.pila} (${c.n}${c.dudosos ? ", " + c.dudosos + " dudosos" : ""})`, i)));
 $("solo-dudosos").onchange = () => { if (datos) { lista(); if (!visible(datos.nucleos[indice])) siguiente(); } };
 $("pila").onchange = e => cargarPila(Number(e.target.value));
-for (const v of ["xz", "yz", "perfil"]) $(v).addEventListener("click", clic);
+for (const v of ["xz", "yz", "perfil"]) {
+  $(v).addEventListener("click", clic);
+  $(v).addEventListener("mousemove", e => {
+    if (!geometria) return;
+    const caja = e.currentTarget.getBoundingClientRect();
+    verPlano(geometria.z_alto - Math.floor((e.clientY - caja.top) / geometria.alto));
+  });
+}
+$("xy").addEventListener("wheel", e => { e.preventDefault(); verPlano(planoXY + (e.deltaY < 0 ? 1 : -1)); }, { passive: false });
+$("plano-xy").oninput = e => verPlano(Number(e.target.value));
 $("z-inicio").onchange = e => fijar("z_inicio", Number(e.target.value));
 $("z-fin").onchange = e => fijar("z_fin", Number(e.target.value));
 $("aceptar").onclick = aceptar; $("descartar").onclick = descartar; $("restablecer").onclick = restablecer;
-$("ver-mascara").onchange = e => document.body.classList.toggle("sin-mascara", !e.target.checked);
+$("ver-mascara").onchange = e => { document.body.classList.toggle("sin-mascara", !e.target.checked); dibujarXY(); };
 $("descargar").onclick = descargar; $("importar").onchange = importar;
 document.addEventListener("keydown", e => {
   if (!datos || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
@@ -298,6 +345,8 @@ document.addEventListener("keydown", e => {
   else if (e.key === "d" || e.key === "D") descartar();
   else if (e.key === "r" || e.key === "R") restablecer();
   else if (e.key === "m" || e.key === "M") { $("ver-mascara").click(); }
+  else if (e.key === "PageUp") { e.preventDefault(); verPlano(planoXY + 1); }
+  else if (e.key === "PageDown") { e.preventDefault(); verPlano(planoXY - 1); }
   else if (e.key === "ArrowRight") mostrar(indice + 1);
   else if (e.key === "ArrowLeft") mostrar(indice - 1);
 });
