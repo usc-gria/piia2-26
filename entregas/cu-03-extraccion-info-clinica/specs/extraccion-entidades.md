@@ -2,7 +2,7 @@
 
 ## Propósito
 
-Detectar menciones clínicas en textos en español y asignarles una categoría. La primera fase de implementación priorizará fármacos con PharmaCoNER. La especificación contempla ampliar el componente a enfermedades, síntomas/signos y procedimientos con DisTEMIST, SympTEMIST y MedProcNER, tras comprobar compatibilidad de etiquetas y datos. Los resultados alimentan la normalización y la salida JSON; FHIR es una representación posterior del subconjunto mapeable.
+Detectar menciones clínicas en textos en español y asignarles una categoría. La implementación cubre fármacos con PharmaCoNER y enfermedades con DisTEMIST. Sus cargadores mantienen separados los formatos y las etiquetas originales, y ambos se traducen a las categorías del proyecto. La especificación contempla ampliar el componente a síntomas/signos y procedimientos con SympTEMIST y MedProcNER, tras comprobar compatibilidad de etiquetas y datos. Los resultados alimentan la normalización y la salida JSON; FHIR es una representación posterior del subconjunto mapeable.
 
 
 ## Problema e intención
@@ -28,6 +28,7 @@ La información contextual adicional, como negación o temporalidad, queda fuera
 - La entrada será texto en español procedente de corpus públicos permitidos o ejemplos sintéticos.
 - Antes de usar un corpus, se documentará el mapeo de sus etiquetas a las categorías del proyecto.
     - El mapeo de PharmaCoNER está en [`decisions/proteinas-categoria-propia.md`](../decisions/proteinas-categoria-propia.md).
+    - DisTEMIST se carga desde TSV y mapea `ENFERMEDAD` a `disease` en [`app/cu03/distemist.py`](../app/cu03/distemist.py); el formato y el alcance se documentan en [`decisions/corpus-distemist-enfermedades.md`](../decisions/corpus-distemist-enfermedades.md).
 - Los límites de cada mención deben corresponder al texto original, incluidos acentos y signos que formen parte de ella.
 - No se procesarán historias clínicas reales ni se utilizarán los resultados para diagnosticar.
 - El enfoque técnico de la primera fase (diccionario y reglas) se documenta en [`decisions/ner-diccionario-reglas.md`](../decisions/ner-diccionario-reglas.md). La primera fase no usa ningún modelo preentrenado. Si una ampliación lo usa, se registrarán su nombre, versión (o revisión exacta) y licencia en el README de `app/` y en el bloque de configuración del informe de evaluación.

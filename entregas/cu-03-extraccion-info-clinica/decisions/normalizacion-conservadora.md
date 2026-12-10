@@ -12,7 +12,7 @@ La normalización asocia cada mención detectada a un código de SNOMED CT o CIE
 
 Adoptar una **política de normalización conservadora con estados explícitos** para las entidades que entran en el alcance de normalización: `matched` (la forma superficial coincide con un código dominante), `not_found` (no existe una forma en el recurso de referencia) y `ambiguous` (hay varios códigos observados y ninguno alcanza el acuerdo mínimo). La implementación actual no usa similitud textual difusa: normaliza la forma a minúsculas y tokens y busca una coincidencia exacta. Si hay varios códigos para la misma forma, asigna el más frecuente solo cuando su proporción sobre el total de observaciones alcanza `min_agreement` (por defecto `0.8`); en caso contrario devuelve `ambiguous`. Ninguna entidad dentro del alcance sin código se elimina de la salida, y `not_found` y `ambiguous` se contabilizan por separado.
 
-Las entidades `protein` quedan fuera de esta política: no se normalizan y deben emitirse con `coding` a `null` y estado `not_applicable`, conforme a [`proteinas-categoria-propia.md`](proteinas-categoria-propia.md). **Esta es la decisión de diseño, no el comportamiento completo del código actual**: `Pipeline.normalize()` todavía envía todas las menciones al normalizador y el esquema 1.0 no admite `protein` ni `not_applicable`. La integración requiere actualizar el pipeline y el esquema en una tarea de implementación posterior.
+Las entidades `protein` quedan fuera de esta política: no se normalizan y se emiten con `coding` a `null` y estado `not_applicable`, conforme a [`proteinas-categoria-propia.md`](proteinas-categoria-propia.md). El pipeline aplica esta excepción antes de consultar el normalizador y el esquema 1.1 la valida.
 
 ## Motivación
 
@@ -32,7 +32,7 @@ Las entidades `protein` quedan fuera de esta política: no se normalizan y deben
 
 - El contrato JSON debe reservar los tres estados y permitir `coding` a `null` sin invalidar el documento.
 - La primera fase deja `not_found` las formas de fármacos que no estén en el recurso de referencia; si una forma aparece asociada a varios códigos sin que uno alcance `min_agreement`, devuelve `ambiguous`.
-- Las proteínas deben excluirse de la normalización y recibir `not_applicable`, pero esa excepción aún no está aplicada en el pipeline ni admitida por el esquema 1.0.
+- Las proteínas se excluyen de la normalización y reciben `not_applicable`, admitido en el esquema 1.1.
 - La evaluación informa exactitud y cobertura por separado. El valor de `min_agreement` debe seleccionarse con `dev` y quedar fijado antes de la evaluación final; no debe ajustarse con `test`.
 
 ## Referencias
@@ -43,7 +43,7 @@ Las entidades `protein` quedan fuera de esta política: no se normalizan y deben
 
 ## Ejemplo de estados de normalización
 
-Ejemplo conceptual de los estados previstos, incluidos los de la categoría `protein` (esta última requiere la ampliación del esquema):
+Ejemplo de los estados implementados, incluidos los de la categoría `protein`:
 
 ```json
 [

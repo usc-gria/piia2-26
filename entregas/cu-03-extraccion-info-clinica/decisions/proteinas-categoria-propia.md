@@ -24,11 +24,11 @@ Adoptar la **opción B**: incorporar `protein` como categoría independiente de 
 | Etiqueta PharmaCoNER | `type` | Normalización SNOMED CT | FHIR |
 |---|---|---|---|
 | `NORMALIZABLES` | `drug` | Sí | Sí, cuando el texto lo justifique |
-| `NO_NORMALIZABLES` | `drug` | Sí (normalmente `not_found`) | Sí, cuando el texto lo justifique |
+| `NO_NORMALIZABLES` | (no se emite) | No | No |
 | `PROTEINAS` | `protein` | No: `normalization_status` = `not_applicable` | No |
 | `UNCLEAR` | (no se emite) | No | No |
 
-Las proteínas se detectan, se emiten en el JSON canónico y se muestran en el visualizador como entidades diferenciadas. Nunca se clasifican como `drug`. No pasan por el normalizador: salen con `coding` a `null` y el nuevo estado `not_applicable`, que indica que no se ha intentado normalizar, a diferencia de `not_found`, que indica que se intentó sin encontrar correspondencia. Tampoco se convierten a recursos FHIR. `UNCLEAR` sigue fuera de alcance, por su heterogeneidad.
+Las proteínas se detectan, se emiten en el JSON canónico y se muestran en el visualizador como entidades diferenciadas. Nunca se clasifican como `drug`. No pasan por el normalizador: salen con `coding` a `null` y el estado `not_applicable`, que indica que no se ha intentado normalizar, a diferencia de `not_found`, que indica que se intentó sin encontrar correspondencia. Tampoco se convierten a recursos FHIR. `NO_NORMALIZABLES` y `UNCLEAR` quedan fuera del flujo principal.
 
 Como cambian los valores permitidos de `type` y `normalization_status`, el esquema JSON pasa a la versión `1.1`.
 
@@ -50,9 +50,9 @@ Como cambian los valores permitidos de `type` y `normalization_status`, el esque
 
 ## Consecuencias
 
-- La lista oficial de `type` en `specs/generacion-json.md` pasa a ser `disease` · `symptom` · `drug` · `procedure` · `protein`, y la de `normalization_status` añade `not_applicable`. El esquema pasa a `schema_version` `1.1`, y el JSON Schema publicado y su validador deben actualizarse en consecuencia.
+- La lista oficial de `type` en `specs/generacion-json.md` es `disease` · `symptom` · `drug` · `procedure` · `protein`, y la de `normalization_status` incluye `not_applicable`. El esquema ejecutable es `schema_version` `1.1`; `app/schemas/documento-1.0.schema.json` se conserva como versión anterior y se publica `app/schemas/documento-1.1.schema.json`.
 - El ejemplo de [`normalizacion-conservadora.md`](normalizacion-conservadora.md) usa ahora `protein` con estado `not_applicable`, con las mismas categorías y denominaciones que la spec JSON.
-- El mapeo de etiquetas del código (`LABEL_TO_TYPE`) debe enviar `PROTEINAS` a `protein`, el normalizador debe omitir esas entidades y el visualizador debe mostrarlas como categoría propia.
+- El mapeo de etiquetas del código (`LABEL_TO_TYPE`) envía `PROTEINAS` a `protein`, el normalizador omite esas entidades y el visualizador las muestra como categoría propia. `NO_NORMALIZABLES` y `UNCLEAR` se filtran del flujo principal.
 - La evaluación de extracción informa `protein` por separado de `drug`. Las métricas de normalización (exactitud top-1 y cobertura) se calculan solo sobre `drug`, y las tablas de correspondencias del normalizador no se construyen con anotaciones `PROTEINAS`.
 - El conversor FHIR ignora las entidades `protein` y las registra como tipo no mapeado, según su política documentada.
 

@@ -20,7 +20,7 @@ La arquitectura general se describe en [ARCHITECTURE.md](ARCHITECTURE.md), y las
 
 Como equipo, este caso nos ha llamado la atención por conectar con la inteligencia artificial y el PLN con una necesidad real concreta del ámbito sanitario. Responde al problema de que parte de la información clínica está en texto libre y resulta difícil de consultar y reutilizar. Este proyecto permite estudiar, de forma reproducible, las etapas necesarias para pasar de una frase clínica a un registro que pueda ser procesado por una base de datos.
 
-En la primera reunión se nos recomendó comenzar por el tratamiento de fármacos, mas el equipo prevé una posible ampliación posterior del reconocimiento a enfermedades, síntomas/signos y procedimientos. El SERGAS aborda una necesidad relacionada mediante IANUS, que organiza la información por problemas de salud. Además, los corpus clínicos en español publicados para investigación permiten definir una evaluación sin usar historias clínicas reales.
+En la primera reunión se nos recomendó comenzar por el tratamiento de fármacos. Para ampliar el alcance cuando el flujo inicial ya estaba construido, incorporamos también la detección y normalización de enfermedades con DisTEMIST. El SERGAS aborda una necesidad relacionada mediante IANUS, que organiza la información por problemas de salud. Además, los corpus clínicos en español publicados para investigación permiten definir una evaluación sin usar historias clínicas reales.
 
 El objetivo del proyecto es especificar y evidenciar, con una implementación funcional mínima viable, un pipeline que:
 
@@ -31,20 +31,20 @@ El objetivo del proyecto es especificar y evidenciar, con una implementación fu
 5. Convierta a recursos FHIR un subconjunto definido de la información estructurada.
 6. Permita evaluar sus resultados frente a corpus anotados y validar técnicamente las salidas mediante métricas estándar.
 
-La primera fase de implementación priorizará fármacos con PharmaCoNER. La incorporación de enfermedades, síntomas/signos y procedimientos queda prevista como ampliación, sujeta a comprobar la compatibilidad y disponibilidad de sus corpus.
+La implementación cubre fármacos con PharmaCoNER y enfermedades con DisTEMIST. Síntomas/signos y procedimientos siguen como ampliaciones posibles, sujetas a comprobar la compatibilidad y disponibilidad de sus corpus.
 
 ### Camino crítico y prioridades
 
-El camino óptimo es: **fármacos → detección → normalización → JSON → métricas**. Como la normalización es la parte de mayor riesgo se abordará pronto, priorizando una normalización sencilla y funcional, antes que una buena salida FHIR que carezca de normalización. Tanto esta como las entidades adicionales serían posibles ampliaciones.
+El camino validado es: **entidad clínica → detección → normalización → JSON → métricas**. Se completó primero con fármacos y luego se adaptó a enfermedades. Como la normalización es la parte de mayor riesgo se abordó pronto, priorizando una normalización sencilla y funcional antes que una salida FHIR sin normalización.
 
 ### Prioridades de desarrollo
 
 El desarrollo se organiza en dos niveles:
 
-- **Núcleo obligatorio:** procesamiento de menciones de fármacos de principio a fin, incluyendo detección de entidades, normalización terminológica, generación de JSON y evaluación mediante métricas.
-- **Ampliaciones:** incorporación de otras categorías clínicas y conversión de la salida JSON a FHIR.
+- **Flujos implementados:** procesamiento de menciones de fármacos y de enfermedades de principio a fin, incluyendo detección, normalización, JSON y evaluación mediante métricas específicas para cada corpus.
+- **Ampliaciones pendientes:** síntomas/signos, procedimientos y conversión de la salida JSON a FHIR.
 
-El núcleo de fármacos tiene prioridad sobre las ampliaciones. Si el tiempo disponible es limitado, se reducirá primero el alcance de FHIR y de las categorías adicionales, sin comprometer la implementación y evaluación del flujo principal.
+Los flujos de fármacos y enfermedades tienen prioridad sobre las ampliaciones pendientes. Si el tiempo disponible es limitado, se reducirá primero el alcance de FHIR y de otras categorías, sin comprometer la implementación y evaluación de los dos flujos existentes.
 
 Tras inspeccionar el corpus, sus anotaciones, las licencias y los recursos disponibles, la extracción de fármacos de la primera fase se basa en un diccionario y reglas. La decisión, las alternativas consideradas (modelos NER aprendidos, modelos de lenguaje) y sus limitaciones, en particular el techo de recall impuesto por la cobertura del diccionario, se documentan en [decisions/ner-diccionario-reglas.md](decisions/ner-diccionario-reglas.md).
 
@@ -55,6 +55,7 @@ Tras inspeccionar el corpus, sus anotaciones, las licencias y los recursos dispo
 
 - Procesamiento de textos clínicos en español procedentes de corpus públicos permitidos.
 - Extracción de fármacos en la primera fase mediante el corpus PharmaCoNER.
+- Extracción y normalización de enfermedades mediante DisTEMIST, reutilizando el pipeline modular y con evaluación independiente.
 - Detección de proteínas y genes de PharmaCoNER como categoría propia (`protein`), sin normalización ni conversión a FHIR, como se especifica en [decisions/proteinas-categoria-propia.md](decisions/proteinas-categoria-propia.md).
 - Detección de menciones y clasificación por tipo de entidad.
 - Conservación del texto original de cada mención y de sus posiciones en el texto cuando el método y el corpus lo permitan.
@@ -66,8 +67,8 @@ Tras inspeccionar el corpus, sus anotaciones, las licencias y los recursos dispo
 
 ### Fuera del alcance
 
-- Enfermedades, síntomas/signos y procedimientos en la primera fase. Se abordarán como ampliación posterior con DisTEMIST, SympTEMIST y MedProcNER solo si sus corpus resultan compatibles y disponibles; su ausencia no impide completar el núcleo del proyecto.
-- Conversión completa a FHIR y soporte completo de la categoría `protein` en el esquema y el pipeline. Ambas quedan documentadas como ampliaciones pendientes de implementación.
+- Síntomas/signos y procedimientos, que podrían incorporarse más adelante con SympTEMIST y MedProcNER si sus corpus resultan compatibles y disponibles.
+- Conversión completa a FHIR. La categoría `protein` ya se representa en JSON 1.1 con `not_applicable`, pero su normalización queda fuera del alcance.
 - Uso de historias clínicas reales o de datos personales de pacientes.
 - Diagnóstico, recomendación terapéutica o toma de decisiones clínicas.
 - Integración con IANUS, sistemas del SERGAS u otros sistemas de producción.
@@ -160,12 +161,14 @@ La documentación técnica del proyecto está alineada con el código real y con
 
 - [specs/extraccion-entidades.md](specs/extraccion-entidades.md) → [app/cu03/ner.py](app/cu03/ner.py)
   - la extracción se implementa como NER basado en diccionario y reglas, con validación de offsets y tipos.
+  - los cargadores son [app/cu03/corpus.py](app/cu03/corpus.py) para PharmaCoNER BRAT y [app/cu03/distemist.py](app/cu03/distemist.py) para DisTEMIST TSV; ambos producen las estructuras comunes del pipeline.
 - [specs/normalizacion-clinica.md](specs/normalizacion-clinica.md) → [app/cu03/normalization.py](app/cu03/normalization.py)
   - la normalización conserva estados explícitos y evita asignar código cuando la correspondencia no es inequívoca.
 - [specs/generacion-json.md](specs/generacion-json.md) → [app/cu03/schema.py](app/cu03/schema.py) y [app/cu03/pipeline.py](app/cu03/pipeline.py)
   - el JSON canónico es el contrato de salida y se valida estrictamente antes de aceptar la salida del pipeline.
 - [specs/evaluacion-resultados.md](specs/evaluacion-resultados.md) → [app/cu03/evaluation.py](app/cu03/evaluation.py) y [app/scripts/evaluate.py](app/scripts/evaluate.py)
   - la evaluación computa métricas de extracción, normalización y validez de salida.
+  - DisTEMIST se evalúa por separado con [app/scripts/evaluate_distemist.py](app/scripts/evaluate_distemist.py), sin mezclar métricas ni vocabularios.
 - [specs/generacion-fhir.md](specs/generacion-fhir.md) → pendiente como ampliación
     - la conversión a FHIR (R4 4.0.1) queda documentada como etapa posterior al camino crítico, sin inventar datos no representables.
 - [specs/ejecucion-local.md](specs/ejecucion-local.md) → [app/pyproject.toml](app/pyproject.toml) y [app/README.md](app/README.md)
@@ -177,7 +180,7 @@ La coherencia general del repositorio es buena: la arquitectura, las ADRs, las s
 
 ## Estado actual del proyecto
 
-El proyecto ya cuenta con una implementación funcional del pipeline en la carpeta [app](app/): carga de corpus, extracción de entidades, normalización conservadora, validación JSON, evaluación y ejecución local.
+El proyecto ya cuenta con flujos funcionales en [app](app/): fármacos y proteínas como clases separadas en PharmaCoNER, y enfermedades con DisTEMIST. La extracción usa un diccionario; la normalización exacta se mantiene separada por corpus; JSON 1.1 valida enfermedades y proteínas (estas últimas con `coding: null` y `not_applicable`). La evaluación de DisTEMIST es independiente y los resultados de desarrollo de PharmaCoNER están resumidos en la guía de la aplicación.
 
 La construcción del sistema sigue la lógica de trabajo propuesta en la arquitectura: la lógica está dividida por etapas y cada módulo tiene una responsabilidad clara.
 

@@ -10,14 +10,14 @@ Nuestro pipeline clínico puede detectar muchas menciones y, sin embargo, asocia
 
 ## Qué construir
 
-Se construirá un procedimiento de evaluación reproducible que ejecute el pipeline sobre las particiones del corpus y genere un informe. La evaluación cubrirá:
+Se construirá un procedimiento de evaluación reproducible que ejecute el pipeline sobre las particiones del corpus y genere un informe. Los corpus se entrenan y evalúan por separado. La evaluación cubrirá:
 
 1. La extracción de entidades
 2. La clasificación por tipo
 3. La normalización
 4. La validez de la salida estructurada
 
-Para extracción se calcularán precisión, exhaustividad (recall) y F1-score con coincidencia estricta (límites y categoría exactos). Las métricas se mostrarán globalmente (micro) y por categoría, tanto con las etiquetas nativas del corpus como con los tipos del proyecto (`drug`, `protein`).
+Para extracción se calcularán precisión, exhaustividad (recall) y F1-score con coincidencia estricta (límites y categoría exactos). Las métricas se mostrarán globalmente (micro) y por categoría, tanto con las etiquetas nativas del corpus como con los tipos del proyecto (`drug`, `disease`, `protein`).
 
 Para la normalización se informará también la exactitud top-1 de código entre las entidades correctamente extraídas y aquellas con referencia disponible.
 
@@ -27,8 +27,8 @@ El informe incluirá la configuración utilizada: corpus y versión, partición 
 
 - El conjunto de prueba sólo se usará en la evaluación final.
 - Las métricas se calcularán con la implementación versionada del proyecto (`app/cu03/evaluation.py`), cubierta por pruebas.
-- El mapeo entre las etiquetas del corpus y las categorías del proyecto es el de [`decisions/proteinas-categoria-propia.md`](../decisions/proteinas-categoria-propia.md).
-- La categoría `protein` se evalúa en extracción por separado de `drug`, pero se excluye de las métricas de normalización (exactitud top-1 y cobertura), que se calculan solo sobre `drug`.
+- Los mapeos entre etiquetas nativas y tipos del proyecto son específicos de cada corpus: PharmaCoNER en [`decisions/proteinas-categoria-propia.md`](../decisions/proteinas-categoria-propia.md) y DisTEMIST en [`decisions/corpus-distemist-enfermedades.md`](../decisions/corpus-distemist-enfermedades.md).
+- PharmaCoNER y DisTEMIST se entrenan y evalúan por separado. No se combinan sus vocabularios, códigos ni puntuaciones. La normalización se mide solo para menciones con código gold compatible; las categorías sin normalización aplicable quedan fuera de esas métricas.
 - No se combinarán puntuaciones de corpus incompatibles sin explicar las transformaciones.
 - Los umbrales son objetivos de la primera iteración, no una garantía de rendimiento.
 - La evaluación FHIR medirá validez estructural y cumplimiento de las reglas declaradas; no demostrará validez clínica ni interoperabilidad en producción.
@@ -45,7 +45,7 @@ El informe incluirá la configuración utilizada: corpus y versión, partición 
 6. Todos los documentos de la partición evaluada se incluyen en el cálculo, también los que no tienen ninguna entidad gold: las predicciones en esos documentos cuentan como falsos positivos. El informe muestra el número de documentos evaluados y cuántos no tienen entidades gold.
 7. Las categorías con menos de 50 menciones gold en la partición evaluada se marcan en el informe como *"pocos ejemplos"*.
 8. El informe incluye una sección «Limitaciones» con al menos tres limitaciones observadas o esperables, como diferencias entre corpus, ambigüedad terminológica, variación lingüística o cobertura del diccionario.
-9. Para normalización, el informe incluye exactitud top-1 y cobertura, solo sobre `drug` y solo con SNOMED CT (la primera fase no evalúa CIE-10-ES).
+9. Para normalización, el informe incluye exactitud top-1 y cobertura sobre el subconjunto con código gold compatible, indicando corpus, categoría y terminología. En DisTEMIST se reporta `disease` por separado de `drug`.
 10. La ejecución rechaza que la partición evaluada figure entre las de entrenamiento.
 11. El 100 % de los casos JSON válidos de la batería de pruebas supera la validación del esquema.
 12. Solo si se implementa la ampliación FHIR: el 100 % de los recursos generados en su batería de pruebas supera la validación estructural definida en `specs/generacion-fhir.md`. Si no se implementa, el informe lo indica y este criterio no aplica. Su ausencia no impide considerar completado el núcleo funcional del proyecto, siempre que se cumplan los criterios relativos a extracción, normalización, generación JSON y evaluación.

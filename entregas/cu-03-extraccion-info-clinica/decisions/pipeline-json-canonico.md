@@ -10,7 +10,7 @@ El sistema debe encadenar varias transformaciones (extracción de menciones, nor
 
 ## Decisión
 
-Estructurar el sistema como un **pipeline secuencial de componentes desacoplados**. Las etapas se conectan mediante interfaces Python y utilizan estructuras internas adecuadas a cada responsabilidad: el NER devuelve objetos `Mention`, el normalizador devuelve objetos `NormalizationResult` y el orquestador construye un diccionario Python con el documento completo. Al finalizar, ese documento se serializa como **JSON canónico versionado** y se valida contra el esquema publicado en `app/cu03/schema.py` (actualmente `schema_version: 1.0`). Por tanto, el JSON es la representación canónica de salida y el contrato para persistencia e interoperabilidad posterior; no es obligatorio serializar y volver a parsear JSON entre cada llamada interna. La conversión FHIR, cuando se implemente, consumirá el JSON validado.
+Estructurar el sistema como un **pipeline secuencial de componentes desacoplados**. Las etapas se conectan mediante interfaces Python y utilizan estructuras internas adecuadas a cada responsabilidad: el NER devuelve objetos `Mention`, el normalizador devuelve objetos `NormalizationResult` y el orquestador construye un diccionario Python con el documento completo. Al finalizar, ese documento se serializa como **JSON canónico versionado** y se valida contra el esquema publicado en `app/cu03/schema.py` (`schema_version: 1.1`; 1.0 se conserva como versión previa). Por tanto, el JSON es la representación canónica de salida y el contrato para persistencia e interoperabilidad posterior; no es obligatorio serializar y volver a parsear JSON entre cada llamada interna. La conversión FHIR, cuando se implemente, consumirá el JSON validado.
 
 ## Motivación
 
@@ -28,7 +28,7 @@ Estructurar el sistema como un **pipeline secuencial de componentes desacoplados
 ## Consecuencias
 
 - Mantener el esquema JSON (nombres de campo, valores permitidos de `type` y `normalization_status`, convención `start` inclusivo / `end` exclusivo) es una obligación de compatibilidad dentro de cada `schema_version`.
-- El validador de esquema debe estar versionado con el proyecto para que la evaluación sea reproducible. La implementación actual valida el documento final con `schema_version: 1.0`; la categoría `protein` y el estado `not_applicable` todavía no están admitidos por ese esquema.
+- El validador de esquema debe estar versionado con el proyecto para que la evaluación sea reproducible. La implementación actual valida el documento final con `schema_version: 1.1`, que admite `protein` y `not_applicable`.
 - Las entidades sin código que pertenezcan al alcance de normalización deben conservarse con `coding` a `null` y estado explícito: ninguna etapa puede descartarlas silenciosamente.
 - Las estructuras internas Python no sustituyen al contrato JSON publicado; son una decisión de implementación entre componentes.
 
@@ -44,7 +44,7 @@ Fragmento de una entidad del documento JSON final:
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "language": "es",
   "source_text": "Paciente en tratamiento con enoxaparina.",
   "entities": [
