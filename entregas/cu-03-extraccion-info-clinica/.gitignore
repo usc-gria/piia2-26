@@ -41,3 +41,4 @@ wheels/
 *.swp
 
 *.mp4
+!presentacion/*.zip
