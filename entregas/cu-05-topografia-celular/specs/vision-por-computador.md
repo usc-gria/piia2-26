@@ -30,6 +30,9 @@ de segmentación. Se admiten las exportaciones actuales, aunque incluyan anotaci
 - Un registro de procedencia con archivos de entrada, calibración, transformaciones,
   modelo y versión, parámetros, exclusiones y estado de revisión.
 - Figuras de la imagen y las máscaras superpuestas para inspeccionar los resultados.
+- Superficies de las máscaras en un visor 3D con giro y selección de objetos,
+  además de imágenes desde dos ángulos, conservando la escala física y las
+  irregularidades de la segmentación.
 
 ## Comportamiento esperado
 
@@ -89,9 +92,17 @@ qué vóxeles pertenecen a cada núcleo completo.
 El siguiente paso consiste en relacionar las regiones que corresponden al mismo
 núcleo a lo largo de Z y reunirlas bajo un único identificador. Con esa máscara
 por núcleo y la calibración X/Y/Z se podrán calcular el volumen y los ejes.
-La asociación y esas medidas están previstas en esta spec, pero todavía no están
-resueltas en el piloto. Se puede partir de las máscaras 2D de Cellpose; este paso
-no exige utilizar un modelo de segmentación 3D.
+El postproceso implementa una propuesta automática por solapamiento único entre
+capas, conservando la correspondencia entre IDs y señalando asociaciones dudosas
+y huecos sin rellenarlos. Calcula volumen observado y ejes equivalentes; las
+máscaras y medidas siguen pendientes de revisión. Este paso parte de las
+máscaras 2D de Cellpose y no exige un modelo de segmentación 3D.
+
+El visor de superficies permite inspeccionar salientes en capas intermedias
+sin usar la imagen experimental como textura. La malla se calcula a partir
+de las etiquetas asociadas, sin suavizarlas ni rellenar huecos. El volumen
+observado se sigue midiendo con los vóxeles de la máscara. Una superficie
+visualmente continua no confirma la exactitud del contorno ni de las asociaciones.
 
 ## Criterios de aceptación
 
@@ -146,9 +157,9 @@ Para comprobar que esta parte funciona, revisaremos lo siguiente:
 
 Antes de completar esta parte tenemos que decidir:
 
-- **Cómo relacionar las máscaras entre capas:** elegir cómo reconocer que dos
-  regiones de capas sucesivas pertenecen al mismo núcleo y cómo revisar los
-  casos dudosos.
+- **Cómo revisar las asociaciones entre capas:** comprobar la propuesta por
+  solapamiento, sus umbrales y la gestión de huecos, fusiones y fragmentaciones;
+  definir las correcciones de los casos dudosos.
 - **Qué ajustes de imagen y de Cellpose usaremos:** comparar las opciones de
   contraste y los parámetros de segmentación, especialmente en las capas con
   poca señal, y guardar la configuración elegida.

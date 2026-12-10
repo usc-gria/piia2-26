@@ -7,14 +7,19 @@ name = "topografia-celular"
 version = "0.1.0"
 description = "Segmentación reproducible de pilas nucleares TIFF/Leica"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24,<3", "scipy>=1.10,<2", "tifffile>=2024.12.12"]
+dependencies = ["numpy>=1.24,<3", "scipy>=1.10,<2", "tifffile>=2024.12.12", "tqdm>=4.66,<5"]
 
 [project.optional-dependencies]
 cellpose = ["cellpose==4.2.1.1"]
+remoto = ["modal==1.7.0; python_version >= '3.11'"]
+revision = ["matplotlib>=3.8,<4", "scikit-image>=0.24,<0.27", "plotly>=6,<7"]
 
 [project.scripts]
-segmentar-nucleos = "topografia_celular.cli:principal"
-auditar-pilas = "topografia_celular.auditoria:principal"
+segmentar-nucleos = "topografia_celular.cellpose.cli:principal"
+auditar-pilas = "topografia_celular.datos.auditoria:principal"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"topografia_celular.cellpose" = ["recorte_web/*", "zona_web/*"]

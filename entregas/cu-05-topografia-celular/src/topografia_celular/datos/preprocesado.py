@@ -8,7 +8,7 @@ import numpy as np
 from .entrada import leer_plano_dapi
 
 
-def crear_mascara_exclusion(
+def mascara_exclusion(
     forma_yx: tuple[int, int], roi: tuple[int, int, int, int] | None, paso: int,
 ) -> np.ndarray:
     """Proyectar exactamente la exclusión nativa sobre la rejilla submuestreada."""
@@ -27,7 +27,7 @@ def crear_mascara_exclusion(
     return muestreada
 
 
-def proponer_roi_anotaciones(
+def proponer_exclusion(
     planos: list[tuple[int, Path]], forma_yx: tuple[int, int],
 ) -> tuple[int, int, int, int] | None:
     """Proponer una exclusión para el texto y la barra del margen inferior."""
@@ -55,7 +55,7 @@ def proponer_roi_anotaciones(
     return roi
 
 
-def estimar_limites_globales(
+def limites_globales(
     planos: list[tuple[int, Path]], roi: tuple[int, int, int, int] | None,
     paso: int, percentiles: tuple[float, float], semilla: int = 0,
 ) -> tuple[float, float]:
@@ -64,7 +64,7 @@ def estimar_limites_globales(
     muestras = []
     for _, ruta in planos:
         imagen, _ = leer_plano_dapi(ruta)
-        excluida = crear_mascara_exclusion(imagen.shape, roi, paso)
+        excluida = mascara_exclusion(imagen.shape, roi, paso)
         imagen = imagen[::paso, ::paso]
         valores = imagen[~excluida]
         if valores.size:

@@ -11,16 +11,17 @@ import time
 import numpy as np
 import tifffile
 
-from .configuracion import Configuracion, ROI
-from .entrada import leer_plano_dapi, listar_planos, leer_metadatos, validar_cabeceras
-from .exportacion import crear_procedencia, describir_instancias, guardar_json
-from .modelo import describir_modelo, sesion_modelo, segmentar_plano
-from .preprocesado import (
-    crear_mascara_exclusion,
-    estimar_limites_globales,
+from ..configuracion import Configuracion, ROI
+from ..datos.archivos import guardar_json
+from ..datos.entrada import leer_metadatos, leer_plano_dapi, listar_planos, validar_cabeceras
+from ..datos.preprocesado import (
+    mascara_exclusion,
+    limites_globales,
     normalizar_plano,
-    proponer_roi_anotaciones,
+    proponer_exclusion,
 )
+from .exportacion import crear_procedencia, describir_instancias
+from .modelo import describir_modelo, sesion_modelo, segmentar_plano
 
 
 @dataclass
@@ -68,10 +69,10 @@ def preparar_pila(configuracion: Configuracion, nombre: str) -> PilaPreparada:
     if configuracion.sin_exclusion:
         roi = None
     elif roi is None:
-        roi = proponer_roi_anotaciones(planos, (ny, nx))
+        roi = proponer_exclusion(planos, (ny, nx))
 
-    excluida = crear_mascara_exclusion((ny, nx), roi, configuracion.paso_xy)
-    limites = (estimar_limites_globales(planos, roi, configuracion.paso_xy, (1.0, 99.8))
+    excluida = mascara_exclusion((ny, nx), roi, configuracion.paso_xy)
+    limites = (limites_globales(planos, roi, configuracion.paso_xy, (1.0, 99.8))
               if configuracion.normalizacion == "global" else None)
     return PilaPreparada(
         nombre=nombre, metadatos=metadatos, planos=planos[configuracion.z_inicio:z_fin],

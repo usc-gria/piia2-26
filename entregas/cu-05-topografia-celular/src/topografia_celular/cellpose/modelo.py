@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .configuracion import CACHE_MODELOS, Configuracion
+from ..configuracion import CACHE_MODELOS, Configuracion
 
 
 @contextmanager
@@ -72,7 +72,7 @@ def segmentar_plano(modelo, imagen: np.ndarray, excluida: np.ndarray,
     entrada_modelo = np.stack((imagen, ceros, ceros), axis=-1)
     etiquetas = np.asarray(modelo.eval(
         entrada_modelo, channel_axis=-1, batch_size=1, normalize=False,
-        diameter=None, do_3D=False, max_size_fraction=1.0,
+        diameter=configuracion.diametro, do_3D=False, max_size_fraction=1.0,
         flow_threshold=configuracion.umbral_flujo,
         cellprob_threshold=configuracion.umbral_probabilidad,
         min_size=pixeles_minimos,

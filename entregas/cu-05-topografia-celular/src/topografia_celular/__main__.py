@@ -1,4 +1,4 @@
-from .cli import principal
+from .cellpose.cli import principal
 
 
 if __name__ == "__main__":

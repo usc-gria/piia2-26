@@ -6,9 +6,6 @@ La [visión por computador](specs/vision-por-computador.md) produce las medidas
 observadas. La [integración few-shot](specs/integracion-llm-few-shot.md) propone
 estimarlas para una consulta a partir de ejemplos medidos.
 
-El estado de los componentes refleja el trabajo de la Entrega 2. El código
-nuevo de μSAM, medición por tramos y few-shot está pendiente de subirse al fork.
-
 ## Mapa del sistema
 
 ```mermaid
@@ -31,16 +28,29 @@ flowchart TD
     J --> V
 ```
 
+## Organización del código
+
+| Carpeta | Responsabilidad |
+|---|---|
+| [`datos/`](src/topografia_celular/datos/) | Lectura y validación de TIFF y XML, preprocesado, auditoría y huellas de los archivos. |
+| [`cellpose/`](src/topografia_celular/cellpose/) | Piloto reproducible por planos, asociación de máscaras en Z y exportación de la referencia anterior. |
+| [`microsam/`](src/topografia_celular/microsam/) | Flujo de anotación vigente. `entrada.py` prepara TIFF directos, `interfaz.py` integra Napari y `sesiones.py` conserva cada revisión. |
+| [`medicion/`](src/topografia_celular/medicion/) | Geometría física, volumen por tramos, superficies y ensayos de ajuste. |
+| [`prediccion/`](src/topografia_celular/prediccion/) | Solicitudes few-shot, validación de respuestas y demo local. |
+
+Los comandos documentados en el [README](README.md) siguen disponibles. Las
+entradas en la raíz del paquete delegan en los módulos de cada flujo.
+
 ## Componentes e interfaces
 
 | Componente | Responsabilidad y datos que intercambia | Estado |
 |---|---|---|
-| Lectura y calibración | Ordena los planos, identifica el canal de trabajo y registra forma, espaciado Z/Y/X, exclusiones y huellas. Los originales se leen desde `data/`. | Implementado. [Lector original](src/topografia_celular/entrada.py) y [lector TIFF directo](src/topografia_celular/entrada_microsam.py). |
-| Cellpose 2D y asociación | El piloto anterior propone etiquetas en cada plano. El postproceso las asocia en Z y registra huecos, divisiones y solapamientos dudosos. | Implementado para las pilas compatibles. [Procesamiento](docs/procesamiento.md). |
+| Lectura y calibración | Ordena los planos, identifica el canal de trabajo y registra forma, espaciado Z/Y/X, exclusiones y huellas. Los originales se leen desde `data/`. | Implementado. [Lector original](src/topografia_celular/datos/entrada.py) y [lector TIFF directo](src/topografia_celular/microsam/entrada.py). |
+| Cellpose 2D y asociación | El piloto propone etiquetas en cada plano. El postproceso reconstruye la identidad en Z y registra huecos, divisiones y solapamientos dudosos. Estos resultados motivaron el paso a la revisión interactiva con μSAM. | Implementado para las pilas compatibles. [Procesamiento](docs/procesamiento.md). |
 | Anotador de μSAM | Una persona guía y revisa un núcleo con puntos o cajas. Cada guardado enlaza la última revisión del núcleo con su máscara, indicaciones, polígonos o cajas y parámetros. Los contornos de núcleos guardados se muestran como referencia. | Implementado. [Flujo interactivo](docs/seleccion-nucleos.md). |
-| Medición física | Cuenta vóxeles con escala física y calcula ejes equivalentes de la máscara observada. Para el piloto de tramos usa las dos paradas revisadas, un centro y una profundidad común. Produce volumen del tramo, incidencias y sensibilidad al desplazar la ventana. | Implementado. [Geometría](src/topografia_celular/medidas.py) y [medición por tramos](src/topografia_celular/tramos.py). |
+| Medición física | Cuenta vóxeles con escala física y calcula ejes equivalentes de la máscara observada. Para el piloto de tramos usa las dos paradas revisadas, un centro y una profundidad común. Produce volumen del tramo, incidencias y sensibilidad al desplazar la ventana. | Implementado. [Geometría](src/topografia_celular/medicion/geometria.py) y [medición por tramos](src/topografia_celular/medicion/tramos.py). |
 | Tablas, máscaras y vistas | Permiten volver desde un valor hasta su revisión concreta. Los TIFF preparados, las sesiones JSON, las tablas y las vistas HTML viven en `output/`. Los pesos y la caché se guardan en `tmp/`. | Implementado. [Formato y reanudación](docs/seleccion-nucleos.md). |
-| Pares por muestra | Une medidas revisadas con una ficha que vincula adquisición, muestra, grupo experimental, patrón y dimensión nominal. Resume por muestra mediante la mediana y conserva unidades, protocolo y número de núcleos. | Diseñado. Falta cerrar la revisión y confirmar procedencia. |
+| Casos por imagen | Exporta la mediana del volumen de tramo por captura, su profundidad en Z y los núcleos que contribuyen. Agrupa por número de carpeta dentro de cada bloque. | Implementada la [exportación local](src/topografia_celular/prediccion/casos.py) con la anchura nominal de cada serie de surcos y la condición lisa de los controles. |
 | Plantilla, adaptador y validación LLM | Recibe la consulta y ejemplos de entrenamiento, prepara el esquema JSON y valida estado, volumen y referencias a los ejemplos. Guarda modelo, configuración, prompt y respuesta. | Plantilla, validación y trazas probadas localmente con respuestas sintéticas. Conexión con el proveedor propuesta en el [ADR de few-shot](decisions/few-shot-estructurado-por-muestra.md). |
 | Evaluación por grupo | Reserva muestras relacionadas en la misma partición. Compara el LLM y la media de entrenamiento con las mismas medidas reservadas mediante MAE y registra fallos y abstenciones. | Diseñado. La prueba independiente requiere grupos suficientes y comparables. |
 
@@ -52,8 +62,8 @@ flowchart TD
 2. **Pasar de imagen a medida.** El anotador guarda revisiones numeradas. El
    exportador lee una máscara por núcleo, verifica su procedencia y conserva
    el estado de revisión de cada fila. El volumen del núcleo completo
-   y el volumen de un tramo fijo son objetivos distintos. El piloto actual usa
-   una ventana de 7 µm de profundidad física.
+   y el volumen de un tramo fijo son objetivos distintos. Las series RAW y HDF
+   usan tramos de 7 µm de profundidad física. La serie G10 usa 2,5 µm.
 3. **Pasar de medida a ejemplo.** La ficha experimental asigna cada captura
    a una muestra y a una condición. Se construye un par
    `topografía documentada → mediana de la medida nuclear de la muestra`.
@@ -71,15 +81,63 @@ flowchart TD
 
 ## Límite de los datos actuales
 
-El piloto contiene cuatro adquisiciones, una de surcos y una de control dentro
-de cada serie RAW de 7 µm y HDF de 30 µm. Se obtuvieron 28 volúmenes de tramo
-entre 30 máscaras guardadas, con revisión visual pendiente. Las dos series
-tienen distinta adquisición y quedan separadas para la comparación descriptiva.
-La elección de grupos de entrenamiento y prueba requiere confirmar las
-muestras independientes, la dimensión del patrón y la comparabilidad.
+Se han revisado 51 núcleos, de los cuales 50 están admitidos para el análisis.
+El volumen de tramo está disponible para 17 núcleos de la serie RAW de 7 µm,
+5 de G10 y 27 de la serie HDF de 30 µm, incluidos 12 de surcos y 15 de controles.
+La comparación principal usa tramos de 7 µm en Z para RAW y HDF. Dentro de cada
+serie, las imágenes de control y surcos se comparan por condición y cada imagen
+aporta su mediana de volumen. G10 conserva su análisis descriptivo a 2,5 µm.
+Tras exportar las tablas de tramos, se pueden regenerar los resúmenes y la
+gráfica con `python -m topografia_celular.medicion.comparacion`.
+Los grupos de carpeta permiten separar los casos del piloto.
+Una evaluación de generalización requiere confirmar qué grupos corresponden
+a réplicas biológicas independientes.
+
+### Presentación y demo
+
+La [presentación final](presentacion/Topografía%20del%20scaffold%20y%20morfología%20nuclear.pdf)
+recoge los resultados con las máscaras 3D revisadas. La demo se abre desde
+[`presentacion/index.html`](presentacion/index.html) y reúne el recorte en Z y
+la comparación entre μSAM y Cellpose 3D.
+
+G10 queda como resultado de apoyo para el tribunal. Para la comparación
+principal se eligió una ventana común de 7 µm en Z que comparten RAW y HDF.
+G10 se midió con una ventana de 2,5 µm y aporta 5 núcleos de 4 imágenes.
+La anchura nominal del surco en G10 es de 10 µm.
+
+Cada serie corresponde a un tipo celular distinto: macrófagos RAW 264.7 en
+RAW, células madre mesenquimales humanas en G10 y fibroblastos dérmicos
+humanos en HDF. Como cada tipo tiene un solo ancho de surco, las series no se
+combinan en un modelo frente al ancho. Se compara surco con control dentro de
+cada serie y solo con los núcleos sobre la zona grabada. Ver la
+[comparación por tipo celular](decisions/comparacion-por-tipo-celular.md).
+
+Para regenerar las dos figuras desde las tablas locales de tramos:
+
+```bash
+python -m topografia_celular.medicion.comparacion --presentacion
+```
+
+### Datos de entrada del few-shot
+
+El catálogo de casos se puede regenerar desde los CSV revisados con
+`python -m topografia_celular.prediccion.casos`. Se guarda en
+`output/datos/few-shot/casos-por-imagen.json`. El identificador de cada caso es
+la ruta de la pila y se usa como identificador provisional de muestra.
+La pareja `bloque`, `grupo` identifica el experimento según la numeración
+de carpetas. Por convención, las carpetas base conocidas se agrupan como
+`1`. `serie_um` recoge la etiqueta nominal. En surcos, la medida corresponde
+a la anchura nominal de 7, 10 o 30 µm, según el equipo. El
+[artículo de referencia, figura 2M](https://doi.org/10.1002/adhm.202403992)
+describe la medición de anchura y profundidad en G10 y G80. Los controles
+se registran como lisos y sus campos de dimensión y medida de patrón quedan
+en `null` porque no aplican. Las medianas
+observadas forman parte del catálogo local. Al construir una solicitud, solo
+se incluyen las medianas de los ejemplos elegidos.
 
 Decisiones documentadas:
 
 - [Segmentación revisable con μSAM](decisions/segmentacion-revisable-con-microsam.md)
 - [Medición a profundidad física común](decisions/volumen-a-profundidad-comun.md)
 - [Few-shot estructurado por muestra](decisions/few-shot-estructurado-por-muestra.md)
+- [Comparación por tipo celular y zona grabada](decisions/comparacion-por-tipo-celular.md)

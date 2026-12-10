@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comparación de máscaras · μSAM y Cellpose 3D</title>
+<style>
+:root { --ink:#222326; --muted:#5e6168; --paper:#f8f8f5; --line:#ddded9; --red:#d6453d; --blue:#418ff7; }
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); background:var(--paper); font:15px/1.5 system-ui,sans-serif; }
+main { width:min(1130px,100%); margin:auto; padding:24px 18px 48px; }
+h1 { font-size:clamp(20px,3vw,30px); margin:0 0 14px; }
+h2 { font-size:18px; margin:0 0 3px; }
+p { margin:0; color:var(--muted); }
+nav { display:flex; flex-wrap:wrap; align-items:end; gap:9px; padding:12px; background:white;
+      border:1px solid var(--line); border-radius:12px; }
+label { display:grid; gap:4px; font-size:13px; font-weight:650; }
+select,button { padding:7px 10px; min-height:38px; border:1px solid #bec3c5; border-radius:7px; color:var(--ink);
+                background:white; font:inherit; }
+select:focus-visible,button:focus-visible,input:focus-visible { outline:2px solid #276bcd; outline-offset:3px; }
+button:not([disabled]),select { cursor:pointer; }
+button[disabled] { opacity:.4; }
+#contador { align-self:center; font-variant-numeric:tabular-nums; color:var(--muted); padding:14px 0 0 4px; }
+.card { background:white; border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:12px; min-width:0; }
+.paneles { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); gap:12px; }
+#superficies,#areas { width:100%; min-height:220px; }
+.cifras { display:flex; flex-wrap:wrap; gap:8px 20px; margin:10px 0 4px; }
+.color::before { content:""; display:inline-block; width:10px; height:10px; margin-right:6px; border-radius:50%; vertical-align:1px; }
+.rojo::before { background:var(--red); }
+.azul::before { background:var(--blue); }
+.morado::before { background:#b271cc; }
+.cifras b { font-variant-numeric:tabular-nums; }
+.corte { display:grid; place-items:center; min-height:220px; background:#151515; border-radius:8px; margin:8px 0; }
+.capas { display:grid; }
+.capas { width:100%; }
+.capas img { grid-area:1/1; display:block; width:100%; height:430px; object-fit:contain; image-rendering:pixelated; }
+.capas img[hidden] { display:none; }
+.variantes { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.variantes label { display:inline-flex; align-items:center; gap:6px; font-weight:500; padding:6px 10px;
+                   border:1px solid #bec3c5; border-radius:7px; background:white; cursor:pointer; }
+.variantes label:has(input:checked) { border-color:var(--blue); background:#eaf2fe; }
+.explica { font-size:13.5px; max-width:80ch; }
+table { border-collapse:collapse; font-size:13.5px; font-variant-numeric:tabular-nums; margin-top:8px; width:100%; }
+th,td { text-align:right; padding:4px 8px; border-bottom:1px solid var(--line); }
+th:first-child,td:first-child { text-align:left; }
+tr.activa td { background:#eaf2fe; font-weight:650; }
+.control { display:flex; align-items:center; gap:12px; min-height:32px; }
+.control input { flex:1; min-width:0; }
+.control output { min-width:7rem; font-variant-numeric:tabular-nums; text-align:right; }
+#estado,#aviso { margin-top:8px; }
+#estado:empty,#aviso:empty { display:none; }
+@media (max-width:760px) { .paneles { grid-template-columns:1fr; gap:0; } }
+</style>
+<script src="plotly.min.js"></script>
+<script src="catalogo.js"></script>
+</head>
+<body>
+<main>
+<h1>μSAM frente a Cellpose 3D</h1>
+<nav aria-label="Elegir una máscara">
+  <label>Pila <select id="pila"></select></label>
+  <label>Núcleo <select id="nucleo"></select></label>
+  <button id="anterior" type="button">Anterior</button>
+  <button id="siguiente" type="button">Siguiente</button>
+  <output id="contador"></output>
+</nav>
+<section class="card">
+  <h2>Máscara de Cellpose que se muestra</h2>
+  <div class="variantes" role="radiogroup" aria-label="Variante de Cellpose">
+    <label><input type="radio" name="variante" value="propuesta"> Sin refinar</label>
+    <label><input type="radio" name="variante" value="f0.3"> Refinado 0,3</label>
+    <label><input type="radio" name="variante" value="f0.4"> Refinado 0,4</label>
+    <label><input type="radio" name="variante" value="f0.5" checked> Refinado 0,5</label>
+    <label><input type="checkbox" id="ver-microsam" checked> Mostrar μSAM</label>
+  </div>
+  <table><thead><tr><th>Máscara</th><th>Volumen (µm³)</th><th>Extensión en Z (µm)</th><th>Respecto a μSAM</th></tr></thead>
+  <tbody id="tabla"></tbody></table>
+</section>
+<p id="estado" role="status"></p>
+<div class="paneles">
+  <section class="card">
+    <h2>Superficies 3D</h2>
+    <p>Arrastra para girar y pulsa en la leyenda para mostrar u ocultar una máscara.</p>
+    <div id="superficies"></div>
+  </section>
+  <section class="card">
+    <h2>Área por plano</h2>
+    <div class="cifras">
+      <span class="color rojo">μSAM <b id="volumen-um">—</b></span>
+      <span class="color azul"><span id="nombre-cp">Cellpose 3D</span> <b id="volumen-cp">—</b></span>
+    </div>
+    <div id="areas"></div>
+  </section>
+</div>
+<div class="paneles">
+  <section class="card">
+    <h2>Cortes XY</h2>
+    <div class="corte"><div class="capas"><img id="xy" alt="Señal en XY"><img id="xy-microsam" alt=""><img id="xy-cellpose" alt=""></div></div>
+    <div class="control"><input id="xy-control" aria-label="Plano Z" type="range"><output id="xy-valor"></output></div>
+  </section>
+  <section class="card">
+    <h2>Cortes XZ</h2>
+    <div class="corte"><div class="capas"><img id="xz" alt="Señal en XZ"><img id="xz-microsam" alt=""><img id="xz-cellpose" alt=""></div></div>
+    <div class="control"><input id="xz-control" aria-label="Plano Y" type="range"><output id="xz-valor"></output></div>
+  </section>
+</div>
+<p class="cifras"><span class="color rojo">μSAM</span><span class="color azul">Cellpose 3D (variante elegida)</span></p>
+</main>
+<script src="visor.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+name: topografia-microsam
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.11
+  - micro_sam=1.8.14
+  - pytorch=2.13.0=cuda*
+  - plotly>=6,<7
+  - pip
+  - setuptools
+  - wheel

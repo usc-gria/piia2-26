@@ -82,9 +82,20 @@ entradas previstas para el LLM: se registrarán el valor, la unidad y qué dimen
 describe la medida. Para un control liso, una medida de patrón puede no aplicar.
 La correspondencia con etiquetas como `G10` se recoge desde esa descripción.
 
-Ya existe un inventario de metadatos y un notebook exploratorio de segmentación.
-Cellpose es el candidato actual del piloto; la asociación entre capas, las
-medidas finales y la integración LLM forman parte del trabajo por desarrollar.
+Ya existe un inventario de metadatos, segmentación por planos con Cellpose y
+un postproceso que propone asociaciones entre capas y exporta volumen y ejes.
+Las máscaras y asociaciones requieren revisión: los huecos o fragmentaciones
+pueden alterar las medidas. La demo local del few-shot prepara los ejemplos y
+valida respuestas simuladas. La conexión con el proveedor y la evaluación
+independiente quedan pendientes.
+
+El 17 de noviembre se incorporaron **9 pilas adicionales** desde el nuevo ZIP,
+con 611 posiciones Z y series etiquetadas como HDF y RAW. Se conservan los datos
+anteriores. La [revisión del nuevo lote y opciones few-shot](docs/nuevos-datos-y-few-shot.md)
+describe sus formatos, las limitaciones de comparación y la propuesta de
+seleccionar núcleos con μSAM. Las nuevas exportaciones todavía requieren adaptar
+el lector: **no ejecutar `--todas` sobre las 15 carpetas esperando compatibilidad**;
+para usar el flujo anterior, seleccionar una pila explícita con `--pila`.
 
 ## Funcionalidades especificadas
 
@@ -116,18 +127,33 @@ Todo el material del equipo se mantiene en
 | [`decisions/`](decisions/) | Decisiones de implementación y alternativas. |
 | `specs/vision-por-computador.md` | Definición funcional de segmentación y medición nuclear. |
 | `specs/integracion-llm-few-shot.md` | Definición funcional del predictor LLM con ejemplos en contexto. |
-| `src/topografia_celular/` | Paquete Python: lectura, preprocesado, Cellpose, exportación y ejecución por lotes. |
+| `src/topografia_celular/` | Paquete Python con módulos para datos, piloto Cellpose, anotación μSAM, medición y predicción few-shot. [Mapa del código](ARCHITECTURE.md#organización-del-código). |
 | `tests/` | Pruebas de exclusión, escala, exportación y gestión de fallos. |
 | `pyproject.toml` | Instalación del paquete y comandos de terminal. |
 | `notebooks/` | Exploración de datos, comparación de máscaras y dependencias del piloto. |
 | `docs/` | Bibliografía, requisitos de la asignatura y planificación del proyecto. |
 | `data/` | Imágenes y metadatos experimentales locales; excluidos de Git. |
-| `tmp/` | Resultados, máscaras, pesos y archivos temporales; excluidos de Git. |
+| `output/` | Resultados actuales en `datos/` y anteriores en `descartados/`. Excluido de Git. |
+| `tmp/` | Pesos, cachés y archivos temporales; excluidos de Git. |
+| `uv.lock` | Versiones resueltas de las dependencias; versionado. |
 
 La Entrega 2 añade la [arquitectura de la solución](ARCHITECTURE.md) y las
 decisiones sobre [segmentación con μSAM](decisions/segmentacion-revisable-con-microsam.md),
 [volumen a profundidad común](decisions/volumen-a-profundidad-comun.md) y
 [el diseño del few-shot](decisions/few-shot-estructurado-por-muestra.md).
+
+El 1 de diciembre se decidió pasar a una [segmentación 3D automática con
+Cellpose-SAM](decisions/segmentacion-3d-con-cellpose.md). La implementación
+sigue el [plan de segmentación 3D](docs/plan-segmentacion-3d.md), con una
+tarjeta de Trello por fase.
+
+El 5 de diciembre se acordó [comparar surco frente a control dentro de cada
+tipo celular](decisions/comparacion-por-tipo-celular.md). Cada serie es un tipo
+celular con un solo ancho de surco: RAW son macrófagos RAW 264.7, G10 son
+células madre mesenquimales humanas y HDF son fibroblastos dérmicos humanos.
+Solo cuentan los núcleos sobre la zona grabada, que se marca por pila con
+`python -m topografia_celular.cellpose.zona --preparar`. El lote de MSC a 10x
+recibido ese día no permite medir volumen y queda fuera del análisis 3D.
 
 ## Procesar las pilas
 
@@ -137,20 +163,102 @@ piloto, instalar el paquete local desde la carpeta del equipo:
 
 ```bash
 python -m pip install --no-deps --no-build-isolation -e .
-python -m topografia_celular --todas --solo-validar
-python -m topografia_celular --todas --paso-xy 2
+python -m topografia_celular --pila 'canales g10' --solo-validar
+python -m topografia_celular --pila 'canales g10' --paso-xy 2
 ```
 
 La comprobación previa valida archivos, calibración, exclusión y contraste, sin
 ejecutar Cellpose. Las seis pilas actuales contienen 407 planos DAPI; otros
 canales y overlays quedan fuera del lote de segmentación. La configuración
-predeterminada conserva la del piloto: `cpsam_v2`, contraste global, paso XY 2
-y umbrales 0.5/0.4. `--paso-xy 1` conserva la resolución nativa; cualquier cambio
+predeterminada usa `cpsam_v2`, contraste global, paso XY 2
+y umbrales 1.1/0.4. El umbral de puntuación se subió desde 0.5 tras comparar
+las prolongaciones del piloto. `--paso-xy 1` conserva la resolución nativa; cualquier cambio
 de configuración requiere revisar las máscaras resultantes.
 
-Las máscaras y su procedencia se guardan bajo `tmp/segmentacion-cellpose/`.
-Todavía tienen identificadores locales a cada plano: la asociación en Z y el
-cálculo de volúmenes son pasos posteriores.
+Las máscaras y su procedencia se guardan bajo `output/datos/segmentacion/`.
+Tienen identificadores locales a cada plano. Para comprobar la procedencia,
+proponer asociaciones en Z y calcular medidas observadas sin volver a ejecutar
+Cellpose:
+
+```bash
+python -m topografia_celular.postproceso --entrada output/datos/segmentacion/lote-nuevo
+```
+
+Se exportan máscaras asociadas, correspondencias, incidencias, volumen y ejes
+del elipsoide equivalente. Las medidas quedan pendientes de revisión y no se
+admiten automáticamente para análisis. `--figuras` añade vistas físicas XY/XZ/YZ
+y requiere las dependencias del notebook o instalar el extra `[revision]`.
+
+Para generar también la superficie 3D de las máscaras, girarla y seleccionar
+objetos, instalar `python -m pip install -e '.[revision]'` si faltan dependencias:
+
+```bash
+python -m topografia_celular --pila 'canales g10' --salida output/datos/segmentacion/cellpose/lote-nuevo
+python -m topografia_celular.postproceso --entrada output/datos/segmentacion/cellpose/lote-nuevo --salida output/datos/revision-3d/nueva --figuras --superficies
+```
+
+En cada subcarpeta se guardan `superficie-3d.html` (abrir en el navegador),
+`superficie-3d.png` (dos ángulos) y `superficies.json` (parámetros y huella de
+las máscaras). El índice `indice-3d.html` reúne las seis vistas. El HTML funciona
+sin conexión. Las superficies conservan el
+espaciado físico y los salientes, sin suavizar ni rellenar cortes ausentes.
+Las carpetas de salida deben ser nuevas. El lote anterior con umbral 0.5
+permanece disponible para comparar; las medidas requieren revisión de máscaras.
+
+Los resultados actuales se guardan en `output/datos/`, con las series de
+7 y 30 µm y sus tablas de volumen en `tramos/`. Los lotes anteriores de Cellpose
+y μSAM, las revisiones 3D, los inventarios previos y la copia ejecutada del
+notebook están en `output/descartados/`.
+
+Para abrir todas las vistas, desde esta carpeta:
+
+```bash
+xdg-open output/indice.html
+```
+
+Las pruebas de parámetros y los diagnósticos temporales van en
+`tmp/experimentos/`. Los ensayos anteriores se han trasladado a
+`tmp/experimentos/2026-11-10/`, con un registro de rutas en `traslados.json`.
+Las comprobaciones `--solo-validar` van por defecto a `tmp/validaciones/`.
+
+Para el ensayo de corrección con puntos o cajas mediante μSAM, ver la
+[guía de anotación interactiva](docs/anotacion-microsam.md). Usa el entorno
+separado `topografia-microsam` y conserva las propuestas en `tmp/experimentos/`.
+
+La [segunda versión con μSAM 3D](docs/segmentacion-v2.md) permite propagar
+indicaciones por una pila, retomar el trabajo y comparar un suavizado opcional.
+Se abre con `python -m topografia_celular.anotacion3d` en ese entorno. Sus
+guardados numerados y vistas 3D quedan en
+`output/descartados/segmentacion/microsam/v2/`, conservando los lotes y vistas de V1.
+Por defecto trabaja con el DAPI a resolución nativa y guarda en
+`microsam/v2/resolucion-nativa/`. `--nueva` abre con indicaciones vacías;
+`--resolucion lote` permite retomar las sesiones anteriores a resolución reducida.
 
 Ver [guía de procesamiento](docs/procesamiento.md) para estructura de salidas,
 opciones, incidencias y pruebas.
+
+## Seleccionar núcleos en las nuevas pilas
+
+Para abrir la segunda pila de surcos de 7 µm a resolución nativa:
+
+```bash
+conda activate topografia-microsam
+python -m topografia_celular.anotacion3d --pila '8 um surcos raw 2' --modelo vit_l_lm \
+  --salida output/datos/7-um/surcos/7-um-surcos-raw-2
+```
+
+El panel permite guardar un núcleo, pasar al siguiente y retomar otro por ID.
+Cada revisión conserva máscara, indicaciones, vista 3D y medidas. La tabla
+`medidas-admitidas.csv` contiene solo los objetos admitidos explícitamente tras
+la revisión visual. La primera pila, que solo tiene overlays, se abre con
+`--pila '8 um surcos raw' --senal azul-overlay`.
+
+Ver [selección de núcleos y organización de resultados](docs/seleccion-nucleos.md)
+para los pasos de anotación, reanudación y carpetas. Las dos pilas de surcos RAW
+corresponden a una anchura nominal de **7 µm**. Se conservan los nombres
+originales de carpeta.
+Cada serie en `output/datos/` tiene una carpeta por pila dentro de
+`surcos/` o `controles/`. Los comandos para retomarlas están en la guía de
+selección. El piloto anterior se guarda en
+`output/descartados/segmentacion/microsam/seleccion/`. El visor muestra la etiqueta
+corregida y el modelo. Al retomar sin `--modelo` se conserva el del guardado.

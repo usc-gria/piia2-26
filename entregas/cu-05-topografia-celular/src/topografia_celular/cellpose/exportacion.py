@@ -1,21 +1,11 @@
 """Máscaras enteras, incidencias y registros de procedencia."""
 
 import hashlib
-import json
-from pathlib import Path
 
 import numpy as np
 from scipy import ndimage as ndi
 
-from .configuracion import Configuracion
-
-
-def guardar_json(ruta: Path, valor: dict | list) -> None:
-    """Sustituir el registro completo para no dejar JSON truncado al interrumpir."""
-    temporal = ruta.with_suffix(ruta.suffix + ".tmp")
-    temporal.write_text(json.dumps(valor, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
-                         encoding="utf-8")
-    temporal.replace(ruta)
+from ..configuracion import Configuracion
 
 
 def describir_instancias(
@@ -77,7 +67,7 @@ def crear_procedencia(
         "modelo": configuracion.modelo,
         **detalles_modelo,
         "parametros_cellpose": {
-            "do_3D": False, "diameter": None,
+            "do_3D": False, "diameter": configuracion.diametro,
             "cellprob_threshold": configuracion.umbral_probabilidad,
             "flow_threshold": configuracion.umbral_flujo,
             "min_size_px": pixeles_minimos, "area_min_um2": configuracion.area_minima_um2,

@@ -13,6 +13,11 @@ una referencia sencilla, con resultados numéricos que puedan contrastarse. La
 salida inicial será una estimación de medidas geométricas, sin generar una imagen
 3D del núcleo.
 
+Para comprobar el contrato del primer prototipo se usa un objetivo más acotado,
+el volumen del tramo nuclear a una profundidad fija. La [demo local](../decisions/few-shot-estructurado-por-muestra.md#verificación-y-referencias)
+prueba la preparación de ejemplos y la validación con datos sintéticos. Los
+criterios de volumen total y ejes se mantienen para el flujo de núcleos completos.
+
 ## Entradas y salidas
 
 **Consulta:** identificador del caso, descripción del tipo de patrón y su medida
@@ -80,8 +85,15 @@ no identifica la forma exacta de un núcleo individual aún no observado.
   de scaffold. Se conserva qué dimensión representa la medida; un mismo valor
   numérico no implica la misma geometría para patrones distintos. No se
   requieren otras propiedades físicas como entrada de esta primera versión.
-- Los pocos datos actuales cubren las etiquetas control y G10. No permiten dar
-  por demostrada la predicción para nuevas geometrías o condiciones.
+- El lote inicial cubre control y G10. Las adquisiciones nuevas de RAW y HDF
+  se mantienen en bloques separados. Para evaluar un predictor faltan medidas
+  revisadas y la confirmación de las muestras independientes por bloque.
+- Cada bloque es un tipo celular distinto (macrófagos RAW 264.7, hMSC y
+  fibroblastos dérmicos) con un solo ancho de surco. Ejemplos y consulta deben
+  ser del mismo `tipo_celular`; con los datos actuales, el contexto solo
+  distingue liso de surco dentro de un tipo. Ver la
+  [comparación por tipo celular](../decisions/comparacion-por-tipo-celular.md).
+- En surcos solo cuentan los núcleos sobre la zona grabada (`en_zona_surco`).
 - Los planos Z, recortes y aumentos de una misma adquisición no se convierten en
   ejemplos independientes. La posible relación entre `control 2` y `control 3`
   debe resolverse o agruparse conservadoramente al preparar la evaluación.
@@ -148,8 +160,8 @@ Para comprobar que esta parte funciona, revisaremos lo siguiente:
 
 Antes de implementar y probar esta parte tenemos que decidir:
 
-- **Qué LLM vamos a usar y cómo ejecutarlo:** elegir el modelo y si lo ejecutamos
-  en nuestro equipo o mediante un servicio externo.
+- **Conexión con un modelo real:** validar el candidato y el proveedor propuestos
+  en el [ADR](../decisions/few-shot-estructurado-por-muestra.md).
 - **Cómo presentarle los ejemplos:** redactar las instrucciones, elegir cuántos
   ejemplos incluir y cómo seleccionarlos entre los disponibles.
 - **Qué muestras podemos reservar para probarlo:** aclarar qué carpetas son

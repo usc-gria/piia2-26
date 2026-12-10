@@ -1,8 +1,20 @@
 # Imágenes y metadatos experimentales locales.
 /data/
 
+# Resultados de procesamiento y copias locales de notebooks con salidas.
+/output/
+
 # Archivos temporales de trabajo y resultados de inspección.
 /tmp/
+
+# Entorno virtual local.
+/.venv/
+
+# Notas internas de planificación y seguimiento; se conservan en local.
+/docs/plan-final.md
+/docs/seguimiento-noviembre.md
+/docs/trello.md
+/AGENTS.md
 
 # Estado local de Jupyter.
 .ipynb_checkpoints/

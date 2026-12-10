@@ -51,7 +51,7 @@ En la conexión con el proveedor se registrarán las respuestas inválidas como
 fallos. Si se alcanza el mínimo previsto de grupos, se usarán las mismas
 particiones para el LLM y la media base y se calculará el MAE.
 
-- [Implementación local del prompt y de la validación](../src/topografia_celular/few_shot.py)
+- [Implementación local del prompt y de la validación](../src/topografia_celular/prediccion/few_shot.py)
 - [Pruebas de separación por grupo y del contrato](../tests/test_few_shot.py)
 - [Spec de integración few-shot](../specs/integracion-llm-few-shot.md)
 - [Modelos y esquema estricto de Groq](https://console.groq.com/docs/structured-outputs)

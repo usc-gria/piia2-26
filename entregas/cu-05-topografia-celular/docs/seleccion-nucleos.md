@@ -4,12 +4,12 @@ El anotador abre los TIFF originales directamente, a resolución nativa, sin
 necesitar un lote Cellpose. Se trabaja con un núcleo por vez y se conservan
 sus revisiones por separado. Las sesiones V2 del lote anterior siguen disponibles.
 
-## Campaña del 23 de noviembre
+## Series de 7 y 30 µm
 
-Los índices de la campaña se generan en el equipo, en estas rutas:
+Abre el índice de cada serie desde estas rutas:
 
-- Serie de 7 µm en `output/segmentacion/microsam/campana-2026-11-23/7-um/indice.html`.
-- Serie HDF de 30 µm en `output/segmentacion/microsam/campana-2026-11-23/30-um/indice.html`.
+- Serie de 7 µm en `output/datos/7-um/indice.html`.
+- Serie HDF de 30 µm en `output/datos/30-um/indice.html`.
 
 Dentro de cada serie, `surcos/` y `controles/` contienen una carpeta por pila.
 
@@ -25,9 +25,9 @@ de destino desde la carpeta del proyecto:
 ```bash
 conda activate topografia-microsam
 python -m topografia_celular.anotacion3d --pila 'control 2 raw' --modelo vit_l_lm \
-  --salida output/segmentacion/microsam/campana-2026-11-23/7-um/controles/control-2-raw
+  --salida output/datos/7-um/controles/control-2-raw
 python -m topografia_celular.anotacion3d --pila '8 um surcos raw 2' --modelo vit_l_lm \
-  --salida output/segmentacion/microsam/campana-2026-11-23/7-um/surcos/7-um-surcos-raw-2
+  --salida output/datos/7-um/surcos/7-um-surcos-raw-2
 ```
 
 Ejecuta solo el comando de la pila que quieras abrir. Para retomarla en un ID
@@ -39,10 +39,24 @@ correspondiente:
 
 ```bash
 python -m topografia_celular.anotacion3d --pila '30 um HDF' --modelo vit_l_lm \
-  --salida output/segmentacion/microsam/campana-2026-11-23/30-um/surcos/30-um-hdf
+  --salida output/datos/30-um/surcos/30-um-hdf
 python -m topografia_celular.anotacion3d --pila 'control 30 um HDF' --modelo vit_l_lm \
-  --salida output/segmentacion/microsam/campana-2026-11-23/30-um/controles/control-30-um-hdf
+  --salida output/datos/30-um/controles/control-30-um-hdf
 ```
+
+## Serie G10 de 10 µm
+
+Desde la carpeta del proyecto, ejecuta:
+
+```bash
+conda activate topografia-microsam
+python -m topografia_celular.anotar_g10
+```
+
+El lanzador abre las tres pilas G10 y sus tres controles a resolución nativa,
+uno por uno. Guarda el núcleo antes de cerrar cada ventana. Las pilas aparecen
+en `output/datos/10-um/indice.html` a medida que se preparan. Para retomar una
+sola pila, añade por ejemplo `--pila canales-g10-2`.
 
 ## Medir una profundidad común
 
@@ -53,9 +67,9 @@ de la primera parada y acaba un corte antes de la segunda.
 
 ```bash
 python -m topografia_celular.tramos \
-  --serie output/segmentacion/microsam/campana-2026-11-23/7-um \
+  --serie output/datos/7-um \
   --profundidad-um 7 \
-  --salida output/revision-3d/tramos-campana-2026-11-23/volumen-tramos-7um.csv
+  --salida output/datos/tramos/volumen-tramos-7um.csv
 ```
 
 La ventana se centra en el punto medio del intervalo y suma el área de cada
@@ -73,7 +87,7 @@ fiables o toca un borde XY, esa columna queda vacía.
 
 ## Empezar por la segunda pila de surcos
 
-Desde la carpeta del proyecto, usa el comando de surcos de la campaña.
+Desde la carpeta del proyecto, usa el comando de la serie de 7 µm.
 
 La primera carga calcula los embeddings de los 61 cortes de 1464 × 1464; la
 ventana aparece cuando termina. Las siguientes aperturas reutilizan esa caché.
@@ -94,15 +108,23 @@ señal y modelo en `tmp/modelos/micro-sam/volumenes/<huella>/<modelo>/`.
    positivos y negativos. Los negativos ayudan a separar vecinos o fondo.
 3. Usar **Segment All Slices [Shift-S]** para propagar ese objeto en Z.
 4. Recorrer los cortes, corregir donde falle y revisar los dos extremos.
+   El primer corte con una forma cerrada en `prompts` delimita el núcleo
+   en XY. Si dibujas otra forma en ese corte, sustituye la anterior.
+   Con un punto positivo, **S** segmenta a partir de los puntos y aplica
+   la elipse, el rectángulo o el polígono como recorte del resultado.
+   **Shift+S** propaga la segmentación y aplica el recorte al volumen
+   resultante. Los núcleos guardados que siguen en revisión o
+   están admitidos quedan fuera de la segmentación del núcleo activo.
    Cuando el núcleo ya no aparezca, situarse en ese corte y pulsar
    **Marcar parada en este corte**; repetir en el otro extremo y volver a
    **Segment All Slices**. El botón añade un único negativo, como requiere μSAM,
    y no sustituye puntos o cajas que ya existan en ese Z. Varios
    puntos positivos de distintos núcleos no representan varios objetos en este
    flujo; todos los puntos actuales deben referirse al núcleo que se está trabajando.
-5. En el panel superior, elegir **Revisión** y añadir una nota si procede:
-   `pendiente`, `admitida` o `excluida`. La admisión es una decisión de revisión
-   visual del usuario, no una validación automática del modelo.
+5. El panel propone **Revisada** al guardar un núcleo nuevo. El programa guarda
+   ese estado como `admitida` en las tablas. Usa **Revisada con incidencias**
+   para conservar una revisión con problemas que impidan admitirla al análisis.
+   También puedes elegir **Pendiente** o **Excluida** y añadir una nota.
 6. Pulsar **Guardar V2 y vista 3D** para conservar el núcleo actual. Para pasar
    a otro, **Guardar y siguiente núcleo** guarda y limpia sus puntos, cajas y
    máscara. El modelo y los embeddings permanecen cargados.
@@ -142,7 +164,7 @@ autoguardado al cerrar: guardar antes de salir.
 
 ```bash
 python -m topografia_celular.anotacion3d --pila '8 um surcos raw' --senal azul-overlay --modelo vit_l_lm \
-  --salida output/segmentacion/microsam/campana-2026-11-23/7-um/surcos/7-um-surcos-raw
+  --salida output/datos/7-um/surcos/7-um-surcos-raw
 ```
 
 Esta elección extrae explícitamente la componente azul del RGB. No combina
@@ -160,7 +182,7 @@ se informa del problema y no se usa el overlay silenciosamente.
 ## Qué se guarda
 
 ```text
-output/segmentacion/microsam/campana-2026-11-23/7-um/surcos/7-um-surcos-raw-2/
+output/datos/7-um/surcos/7-um-surcos-raw-2/
 ├── version-2.json                 # Fuentes, huellas y calibración
 ├── senal.tif                      # Copia nativa de la señal de trabajo
 ├── exclusion.tif
@@ -198,11 +220,10 @@ el riesgo de duplicar un núcleo. Estos controles no comprueban que el contorno
 sea correcto: sigue siendo necesaria la revisión visual de toda la máscara.
 Se puede guardar pendiente o excluido para conservar los casos problemáticos.
 
-El usuario confirmó el 23 de noviembre de 2026 que ambas pilas de surcos son de
-**7 µm**; los nombres originales `8 um surcos raw` y `8 um surcos raw 2` se
-conservan para localizar los archivos. Falta precisar qué dimensión del patrón
-describe ese valor. Los manifiestos existentes mantienen la medida nominal sin
-asignar; la calibración del microscopio para medir los núcleos es independiente.
+Ambas pilas de surcos RAW tienen una anchura nominal de **7 µm**. Los nombres
+originales `8 um surcos raw` y `8 um surcos raw 2` se conservan para localizar los
+archivos. La anchura nominal se registra en el catálogo few-shot. La calibración
+del microscopio para medir los núcleos es independiente.
 
 Más núcleos de un campo mejoran su descripción, pero no establecen independencia
 experimental. Antes del few-shot habrá que agrupar por muestra y confirmar las
@@ -222,25 +243,22 @@ Los controles y la propagación corresponden al [anotador 3D oficial de μSAM](h
 ```text
 output/
 ├── indice.html
-├── LEEME.txt
-├── inventarios/                   # Metadatos, importación e historial de traslados
-├── notebooks/                     # Copias ejecutadas
-├── revision-3d/cellpose-umbral-1-1/ # Vistas y medidas asociadas anteriores
-└── segmentacion/
-    ├── cellpose/                  # Lotes umbral-0-5 y umbral-1-1
-    └── microsam/
-        ├── v2/                    # Sesiones anteriores, sin alterar sus manifiestos
-        ├── seleccion/             # Piloto anterior de selección de núcleos
-        └── campana-2026-11-23/
-            └── 7-um/              # Surcos y controles de la serie
+├── datos/
+│   ├── 7-um/         # Surcos y controles RAW
+│   ├── 30-um/        # Surcos y controles HDF
+│   └── tramos/       # Tablas de volumen y comparación entre series
+└── descartados/
+    ├── segmentacion/ # Lotes Cellpose y sesiones anteriores de μSAM
+    ├── revision-3d/  # Vistas y medidas anteriores
+    ├── inventarios/  # Inventarios previos e historial de traslados
+    └── notebooks/    # Copias ejecutadas
 ```
 
-Los tres accesos antiguos `segmentacion/umbral-0-5`, `umbral-1-1` y
-`version-2-microsam` son enlaces de compatibilidad. Se conservan porque hay
-sesiones anteriores que contienen esas rutas. El registro local
-`output/inventarios/organizacion-2026-11-17.json` comprueba con SHA-256 que los
-942 archivos previos conservan su contenido tras ordenarlos. `output/indice.html`
-reúne los accesos a las vistas. Los ensayos técnicos permanecen en `tmp/experimentos/`.
+`output/indice.html` reúne los accesos a las vistas. Dentro de
+`output/descartados/segmentacion/` se conservan los enlaces históricos
+`umbral-0-5`, `umbral-1-1` y `version-2-microsam`. El anotador utiliza esas rutas
+para retomar los guardados anteriores y conserva sus manifiestos. Los ensayos
+técnicos se guardan en `tmp/experimentos/`.
 
 ## Si la ventana falla al iniciar OpenGL
 
@@ -250,7 +268,7 @@ Para abrir la ventana se utilizó esta configuración solo para el proceso:
 ```bash
 QT_QPA_PLATFORM=xcb QT_XCB_GL_INTEGRATION=xcb_glx PYOPENGL_PLATFORM=glx \
   python -m topografia_celular.anotacion3d --pila '8 um surcos raw 2' \
-  --salida output/segmentacion/microsam/campana-2026-11-23/7-um/surcos/7-um-surcos-raw-2
+  --salida output/datos/7-um/surcos/7-um-surcos-raw-2
 ```
 
 No modifica la configuración global del equipo. La documentación de
