@@ -1,0 +1,1 @@
+window.catalogo=[{"pila": "7 um surcos raw 2", "serie": "7-um", "casos": [{"nombre": "Núcleo 4", "archivo": "casos/7-um-surcos-raw-2-nucleo-003.js", "emparejado": true}, {"nombre": "Núcleo 15", "archivo": "casos/7-um-surcos-raw-2-nucleo-001.js", "emparejado": true}, {"nombre": "Núcleo 16", "archivo": "casos/7-um-surcos-raw-2-nucleo-002.js", "emparejado": true}]}];

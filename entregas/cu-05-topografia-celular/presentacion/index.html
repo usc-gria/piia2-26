@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo · Topografía del scaffold y morfología nuclear</title>
+<style>
+* { box-sizing:border-box; }
+html, body { height:100%; margin:0; }
+body { display:flex; flex-direction:column; background:#f8f8f5; color:#222326; font:15px/1.5 system-ui,sans-serif; }
+header { display:flex; align-items:center; gap:24px; padding:8px 16px 0; border-bottom:1px solid #ddded9; background:white; }
+header b { font-size:15px; margin-right:8px; }
+[role=tablist] { display:flex; gap:4px; }
+[role=tab] { padding:10px 18px; border:1px solid transparent; border-bottom:none; border-radius:10px 10px 0 0;
+  background:none; color:#5e6168; font:inherit; font-weight:600; cursor:pointer; }
+[role=tab][aria-selected=true] { background:#f8f8f5; border-color:#ddded9; color:#222326; margin-bottom:-1px; }
+[role=tab]:focus-visible { outline:2px solid #276bcd; outline-offset:2px; }
+.paneles { position:relative; flex:1; }
+/* Las dos webs quedan cargadas; la oculta no se descarta para que el 3D no se recalcule al volver. */
+iframe { position:absolute; inset:0; width:100%; height:100%; border:0; visibility:hidden; }
+iframe.activo { visibility:visible; }
+</style>
+</head>
+<body>
+<header>
+  <b>Demo CU-05</b>
+  <div role="tablist" aria-label="Webs de la demo">
+    <button role="tab" id="t-recorte" aria-controls="recorte" aria-selected="true">Recorte en Z</button>
+    <button role="tab" id="t-modelos" aria-controls="modelos" aria-selected="false" tabindex="-1">μSAM frente a Cellpose 3D</button>
+  </div>
+</header>
+<div class="paneles">
+  <iframe id="recorte" role="tabpanel" aria-labelledby="t-recorte" class="activo" src="recorte-z/index.html"></iframe>
+  <iframe id="modelos" role="tabpanel" aria-labelledby="t-modelos" src="microsam-cellpose/index.html"></iframe>
+</div>
+<script>
+const pestanas = [...document.querySelectorAll('[role=tab]')];
+function elegir(t) {
+  for (const p of pestanas) {
+    const activa = p === t;
+    p.setAttribute('aria-selected', activa); p.tabIndex = activa ? 0 : -1;
+    document.getElementById(p.getAttribute('aria-controls')).classList.toggle('activo', activa);
+  }
+  t.focus();
+}
+pestanas.forEach((t, i) => {
+  t.addEventListener('click', () => elegir(t));
+  t.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      elegir(pestanas[(i + (e.key === 'ArrowRight' ? 1 : pestanas.length - 1)) % pestanas.length]);
+    }
+  });
+});
+</script>
+</body>
+</html>

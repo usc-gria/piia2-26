@@ -93,14 +93,12 @@ Los grupos de carpeta permiten separar los casos del piloto.
 Una evaluación de generalización requiere confirmar qué grupos corresponden
 a réplicas biológicas independientes.
 
-### Figuras de la presentación
+### Presentación y demo
 
-La [comparación de RAW y HDF](presentacion/figuras/resultados/volumen-raw-hdf.png)
-muestra los núcleos medibles y el resumen por imagen de cada condición. La
-[ampliación de HDF](presentacion/figuras/resultados/ampliacion-recuento-hdf.png)
-compara el recuento inicial de 4 núcleos con el ampliado de 12 en la misma
-imagen de surcos. El cambio entre recuentos ilustra cuánto puede variar la
-mediana de esa imagen al añadir núcleos.
+La [presentación final](presentacion/Topografía%20del%20scaffold%20y%20morfología%20nuclear.pdf)
+recoge los resultados con las máscaras 3D revisadas. La demo se abre desde
+[`presentacion/index.html`](presentacion/index.html) y reúne el recorte en Z y
+la comparación entre μSAM y Cellpose 3D.
 
 G10 queda como resultado de apoyo para el tribunal. Para la comparación
 principal se eligió una ventana común de 7 µm en Z que comparten RAW y HDF.
