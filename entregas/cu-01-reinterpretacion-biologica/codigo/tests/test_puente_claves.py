@@ -21,7 +21,7 @@ def puente(tmp_path, monkeypatch):
     env = tmp_path / ".env"
     env.write_text("# comentario\nNCBI_EMAIL=a@b.c\nGEMINI_API_KEY=\nGROQ_API_KEY=\n", encoding="utf-8")
     monkeypatch.setattr(cliente, "FICHERO_ENV", env)
-    for var in ("GEMINI_API_KEY", "GROQ_API_KEY"):
+    for var in ("GEMINI_API_KEY", "GROQ_API_KEY", "NCBI_API_KEY", "NCBI_EMAIL", "DIAS_CACHE"):
         monkeypatch.delenv(var, raising=False)
     mod = importlib.import_module("fase4_frontend.api_puente")
     return mod, env
@@ -102,6 +102,42 @@ def test_clave_repetida_y_variable_de_entorno(puente, monkeypatch):
     assert next(p for p in mod.estado_claves() if p["id"] == "groq")["de_entorno"] is True
 
 
+NCBI = "0123456789abcdef0123456789abcdef0123"
+
+
+def test_clave_y_correo_de_ncbi(puente, monkeypatch):
+    """NCBI (Fase 1) tiene una sola clave y un correo: se guardan, se sustituyen y se quitan sin tocar el resto."""
+    mod, env = puente
+    assert mod.estado_ncbi() == {"clave": None, "email": "a@b.c", "clave_de_entorno": False, "email_de_entorno": False}
+    mod.cambiar_claves({"proveedor": "ncbi", "accion": "guardar", "campo": "clave", "valor": f" {NCBI} "})
+    mod.cambiar_ncbi({"accion": "guardar", "campo": "email", "valor": "yo@ejemplo.org"})
+    estado = mod.estado_ncbi()
+    assert estado["clave"] == "0123…0123" and estado["email"] == "yo@ejemplo.org" and NCBI not in json.dumps(estado)
+    assert _leer(env)["NCBI_API_KEY"] == NCBI and _leer(env)["NCBI_EMAIL"] == "yo@ejemplo.org"
+    assert _leer(env)["GEMINI_API_KEY"] == ""
+    # La Fase 1 lo lee en el momento, sin reiniciar el puente
+    import config as f1_config
+    leer = f1_config._leer_env
+    monkeypatch.setattr(f1_config, "_leer_env", lambda ruta=None: leer(str(env)))
+    assert f1_config.ncbi() == ("yo@ejemplo.org", NCBI)
+    mod.cambiar_ncbi({"accion": "quitar", "campo": "clave"})
+    assert mod.estado_ncbi()["clave"] is None and _leer(env)["NCBI_API_KEY"] == ""
+
+
+@pytest.mark.parametrize("datos, error", [
+    ({"accion": "guardar", "campo": "clave", "valor": "AIzaSyA" + "x" * 32}, "No parece una clave de NCBI"),
+    ({"accion": "guardar", "campo": "email", "valor": "sin-arroba"}, "No parece un correo"),
+    ({"accion": "guardar", "campo": "otro", "valor": "x"}, "Campo no válido"),
+    ({"accion": "borrar_todo", "campo": "clave"}, "Acción no válida"),
+])
+def test_ncbi_no_valido(puente, datos, error):
+    mod, env = puente
+    antes = env.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match=error):
+        mod.cambiar_ncbi(datos)
+    assert env.read_text(encoding="utf-8") == antes
+
+
 def test_otra_web_no_puede_tocar_las_claves(puente):
     """Por HTTP: desde localhost (la interfaz de Vite) sí; con el Origin de otra web, 403 y sin cambios."""
     mod, env = puente
@@ -144,3 +180,40 @@ def test_aviso_de_la_fase2(puente, tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "ejecutar_fase2", lambda *a, **k: (preguntas, pd.DataFrame(), resumen, {}))
     _, llm = mod._fase2(tmp_path, tmp_path / "fase1.xlsx")
     assert llm["pendientes"] == 1 and llm["agotados"] == {"gemini": "cupo", "groq": "cupo"}
+
+
+def test_dias_de_cache(puente, monkeypatch):
+    """Días de caducidad de las cachés de artículos (specs/caducidad-caches.md): 60 por defecto, de 1 a 365."""
+    mod, env = puente
+    import config as f1_config
+    leer = f1_config._leer_env
+    monkeypatch.setattr(f1_config, "_leer_env", lambda ruta=None: leer(str(env)))
+    assert mod.estado_cache() == {"dias": 60, "defecto": 60, "min": 1, "max": 365, "de_entorno": False}
+    estado = mod.cambiar_claves({"proveedor": "cache", "accion": "guardar", "dias": 90})
+    assert mod.estado_cache()["dias"] == 90 and _leer(env)["DIAS_CACHE"] == "90"
+    assert f1_config.dias_cache() == 90  # la Fase 1 lo lee en el momento, sin reiniciar el puente
+    assert _leer(env)["NCBI_EMAIL"] == "a@b.c" and isinstance(estado, list)
+    antes = env.read_text(encoding="utf-8")
+    for malo in (0, 366, "abc", None, 12.5, True):
+        with pytest.raises(ValueError, match="entre 1 y 365"):
+            mod.cambiar_cache({"accion": "guardar", "dias": malo})
+    with pytest.raises(ValueError, match="Acción no válida"):
+        mod.cambiar_cache({"accion": "borrar", "dias": 30})
+    assert env.read_text(encoding="utf-8") == antes
+    monkeypatch.setenv("DIAS_CACHE", "10")
+    assert mod.estado_cache()["de_entorno"] is True and mod.estado_cache()["dias"] == 10
+    with pytest.raises(ValueError, match="variables de entorno del sistema"):
+        mod.cambiar_cache({"accion": "guardar", "dias": 30})
+
+
+def test_get_claves_devuelve_los_dias(puente):
+    mod, _ = puente
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), mod.ManejadorPuente)
+    hilo = threading.Thread(target=servidor.serve_forever, daemon=True)
+    hilo.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{servidor.server_address[1]}/claves") as r:
+            datos = json.loads(r.read())
+        assert datos["cache"]["dias"] == 60
+    finally:
+        servidor.shutdown()

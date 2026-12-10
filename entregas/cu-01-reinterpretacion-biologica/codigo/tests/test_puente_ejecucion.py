@@ -50,7 +50,7 @@ def esperar(base, hasta=("terminado", "error"), limite=10):
     raise AssertionError(f"el puente sigue en {d}")
 
 
-def simular_fases(mod, monkeypatch, tmp_path, sujetar=None, fallo=None):
+def simular_fases(mod, monkeypatch, tmp_path, sujetar=None, fallo=None, llm=None):
     """Fases 1-3 de mentira con la misma forma de salida. sujetar: Event que retiene la Fase 2 (para ver la ejecución
     en marcha); fallo: fase que lanza un error."""
     llamadas = {}
@@ -65,9 +65,10 @@ def simular_fases(mod, monkeypatch, tmp_path, sujetar=None, fallo=None):
     def fase2(carpeta, excel_f1):
         if sujetar is not None:
             sujetar.wait(5)
-        return carpeta / "f2.xlsx", {"llamadas": 3, "reutilizadas": 9, "pendientes": 0, "tokens": 120, "agotados": {}}
+        return carpeta / "f2.xlsx", llm or {"llamadas": 3, "reutilizadas": 9, "pendientes": 0, "tokens": 120, "agotados": {}}
 
     def fase3(carpeta, f1, f2):
+        llamadas["fase3"] = True
         excel = carpeta / "fase3_scoring.xlsx"
         excel.write_bytes(b"excel de la fase 3")
         pares = pd.DataFrame({"Gen": ["A", "B", "C"], "GO_ID": [GO] * 3, "Signo_par": ["+1", "+1", "-1"]})
@@ -95,7 +96,8 @@ def test_ejecutar_una_ruta_de_principio_a_fin(puente, monkeypatch, tmp_path):
     assert base64.b64decode(r["excel_b64"]) == b"excel de la fase 3"
     assert r["nombre_excel"] == "fase3_scoring_GO_0000001.xlsx"
     assert r["carpeta"].endswith("GO_0000001")  # cada ruta en su carpeta, sin los dos puntos
-    assert llamadas["fase1"] == RUTA  # los genes llegan tal cual a la Fase 1
+    assert llamadas["fase1"] == {**RUTA, "Celula": "", "Log2FC": {}}  # los genes llegan tal cual a la Fase 1
+    assert r["estudio"]["cl_celula"] == mod.ESTUDIO_BASE.cl_celula  # sin célula elegida, la del estudio
 
 
 def test_una_ruta_a_la_vez(puente, monkeypatch, tmp_path):
@@ -161,7 +163,7 @@ def _salidas_de_una_ruta(mod, tmp_path):
 
 def test_tu_criterio_recalcula_la_fase_3(puente, monkeypatch, tmp_path):
     mod, base = puente
-    monkeypatch.setattr(mod, "_log2fc", lambda: None)
+    monkeypatch.setattr(mod, "_log2fc", lambda carpeta=None: None)
     carpeta = _salidas_de_una_ruta(mod, tmp_path)
     codigo, d = pedir(base + "/criterio", {"GO_ID": GO, "criterio": {"A": "-1", "B": "-1"}})
     assert codigo == 200 and d["ok"]
@@ -191,3 +193,156 @@ def test_tu_criterio_peticiones_no_validas(puente, cuerpo, codigo_esperado, erro
     _, base = puente
     codigo, d = pedir(base + "/criterio", cuerpo)
     assert codigo == codigo_esperado and error in d["error"]
+
+
+# --- Versión 2 (#52): célula elegida y tabla de log2FC por ruta (en la interfaz está congelado) ---
+TUMORAL = "CL:0001064"
+
+
+def test_estudio_con_las_celulas_que_se_pueden_elegir(puente):
+    mod, base = puente
+    codigo, d = pedir(base + "/estudio")
+    assert codigo == 200 and d["cl_celula"] == mod.ESTUDIO_BASE.cl_celula
+    assert d["celulas_disponibles"][0] == {"cl_celula": "CL:0000623", "celula": "células NK", "clase_celula": "inmune"}
+    assert {c["clase_celula"] for c in d["celulas_disponibles"]} == {"inmune", "tumoral", "otra"}
+
+
+def test_version2_celula_y_log2fc_solo_para_esa_ruta(puente, monkeypatch, tmp_path):
+    mod, base = puente
+    llamadas = simular_fases(mod, monkeypatch, tmp_path)
+    vistos = {}
+    fase1 = mod._fase1
+
+    def fase1_mira(carpeta, ruta):  # qué estudio ven las Fases 1 y 3 durante la ejecución
+        vistos["f1"], vistos["f3"] = mod.cruce_gaf.ESTUDIO.cl_celula, mod.f3_config.TIPOS_CELULARES_VALIDOS
+        return fase1(carpeta, ruta)
+
+    monkeypatch.setattr(mod, "_fase1", fase1_mira)
+    cuerpo = {**RUTA, "Celula": TUMORAL, "Log2FC": {"a": 2.5, "B": 1, "C": -1.2, "OTRO": 0.3}}
+    assert pedir(base + "/ejecutar-ruta", cuerpo)[0] == 202
+    r = esperar(base)["resultado"]
+    assert vistos == {"f1": TUMORAL, "f3": ("tumor", "not_stated")}
+    assert (r["estudio"]["celula"], r["log2fc"]) == ("células tumorales", "subida")
+    assert llamadas["fase1"]["Log2FC"] == {"A": 2.5, "B": 1.0, "C": -1.2, "OTRO": 0.3}
+    carpeta = mod.DIR_SALIDAS / "GO_0000001"
+    assert json.loads((carpeta / "estudio_ruta.json").read_text(encoding="utf-8")) == {"cl_celula": TUMORAL}
+    assert pd.read_csv(carpeta / "log2fc.csv").set_index("Gen")["log2FC"].to_dict()["A"] == 2.5
+    # Al acabar vuelve el estudio de codigo/estudio.json
+    assert mod.cruce_gaf.ESTUDIO == mod.ESTUDIO_BASE and mod.f3_config.ESTUDIO == mod.ESTUDIO_BASE
+    assert mod.f3_config.TIPOS_CELULARES_VALIDOS == mod.ESTUDIO_BASE.tipos_celulares_validos
+    # Otra ejecución sin elegir nada borra lo de la anterior
+    assert pedir(base + "/ejecutar-ruta", RUTA)[0] == 202
+    r = esperar(base)["resultado"]
+    assert r["estudio"]["cl_celula"] == mod.ESTUDIO_BASE.cl_celula
+    assert not (carpeta / "estudio_ruta.json").exists() and not (carpeta / "log2fc.csv").exists()
+
+
+@pytest.mark.parametrize("extra, error", [
+    ({"Celula": "CL:9999999"}, "Célula no disponible"),
+    ({"Log2FC": [1, 2]}, "La tabla de log2FC"),
+    ({"Log2FC": {"A": "mucho"}}, "no numérico"),
+    ({"Log2FC": {"A": -1.0}}, "contradice su lista (up)"),  # A es un gen up
+    ({"Log2FC": {"C": 0.5}}, "contradice su lista (down)"),
+])
+def test_version2_peticiones_no_validas(puente, monkeypatch, tmp_path, extra, error):
+    mod, base = puente
+    llamadas = simular_fases(mod, monkeypatch, tmp_path)
+    codigo, d = pedir(base + "/ejecutar-ruta", {**RUTA, **extra})
+    assert codigo == 400 and error in d["error"] and not llamadas
+
+
+def test_tu_criterio_usa_la_celula_y_el_log2fc_de_la_ruta(puente):
+    """Con la célula tumoral guardada para la ruta, los artículos en NK pesan la mitad; con su log2FC, sale la
+    sensibilidad. Sin ellos, como siempre."""
+    mod, base = puente
+    carpeta = _salidas_de_una_ruta(mod, mod.DIR_SALIDAS.parent)
+    mod.preparar_estudio(carpeta, TUMORAL, {"A": 3.0, "B": 1.0, "C": -1.0})
+    codigo, d = pedir(base + "/criterio", {"GO_ID": GO, "criterio": {}})
+    assert codigo == 200
+    a = next(p for p in d["pares"] if p["Gen"] == "A")
+    assert (a["W_pos"], a["Log2FC"]) == (0.5, 3.0)  # caso en NK (test_scoring.caso) con un estudio tumoral
+    assert d["rutas"][0]["Lectura_log2FC"] != ""
+    excel = pd.read_excel(io.BytesIO(base64.b64decode(d["excel_b64"])), sheet_name="Resumen")
+    assert "células tumorales" in excel["Valor"].astype(str).tolist()
+    mod.preparar_estudio(carpeta)
+    d = pedir(base + "/criterio", {"GO_ID": GO, "criterio": {}})[1]
+    assert next(p for p in d["pares"] if p["Gen"] == "A")["W_pos"] == 1.0
+
+
+@pytest.mark.parametrize("agotados, motivo", [
+    ({"gemini": "sin_clave", "groq": "sin_clave"}, "no hay ninguna clave de Gemini ni de Groq"),
+    ({"gemini": "cupo", "groq": "sin_clave"}, "límite diario"),
+    ({"gemini": "fallo", "groq": "fallo"}, "Gemini: no responde (servicio o red caídos)"),
+])
+def test_sin_acceso_al_llm_la_ruta_termina_con_aviso(puente, monkeypatch, tmp_path, agotados, motivo):
+    """Si alguna pregunta se queda sin respuesta porque no se pudo acceder al LLM, la ruta termina igualmente (con
+    lo que sí se pudo decidir, p. ej. por Gene Ontology) y el resultado lleva el aviso de que no fue del todo
+    correcta, con el motivo; la interfaz marca los genes a los que les falta la respuesta."""
+    mod, base = puente
+    llm = {"llamadas": 0, "reutilizadas": 2, "pendientes": 3, "tokens": 0, "agotados": agotados}
+    llamadas = simular_fases(mod, monkeypatch, tmp_path, llm=llm)
+    assert pedir(base + "/ejecutar-ruta", RUTA)[0] == 202
+    d = esperar(base)
+    assert d["estado"] == "terminado" and llamadas.get("fase3") is True
+    aviso = d["resultado"]["aviso_llm"]
+    assert aviso.startswith("La ruta no se ejecutó del todo correctamente: no se pudo acceder al modelo de lenguaje")
+    assert motivo in aviso and "⚙ → token-api" in aviso and "3 preguntas" in aviso
+
+
+def test_sin_preguntas_pendientes_no_hay_aviso(puente, monkeypatch, tmp_path):
+    mod, base = puente
+    simular_fases(mod, monkeypatch, tmp_path)
+    assert pedir(base + "/ejecutar-ruta", RUTA)[0] == 202
+    assert esperar(base)["resultado"]["aviso_llm"] is None
+
+
+def test_el_estado_dice_cuanto_falta_de_las_descargas(puente, monkeypatch, tmp_path):
+    """Mientras la Fase 1 descarga, /estado lleva el avance y lo que falta (para la estimación de la interfaz); al
+    acabar la ruta ya no."""
+    import red
+    mod, base = puente
+    simular_fases(mod, monkeypatch, tmp_path)
+    visto = {}
+    fase1 = mod._fase1
+
+    def fase1_con_descarga(carpeta, ruta):
+        red.al_avanzar("Europe PMC (abstracts)", 40, 100, 20.0)
+        visto.update(mod._estado.get("descarga") or {})
+        return fase1(carpeta, ruta)
+    monkeypatch.setattr(mod, "_fase1", fase1_con_descarga)
+    assert pedir(base + "/ejecutar-ruta", RUTA)[0] == 202
+    d = esperar(base)
+    assert visto == {"etapa": "Europe PMC (abstracts)", "hechos": 40, "total": 100, "quedan_s": 30}
+    assert d["estado"] == "terminado" and "descarga" not in d and red.al_avanzar is None
+
+
+def test_el_estado_lleva_la_etapa_final_de_la_fase1_y_las_llamadas_de_la_fase2(puente, monkeypatch, tmp_path):
+    """Para estimar la fase entera: en la última etapa de la Fase 1 (abstracts finales) el estado lo dice, y en la
+    Fase 2 el avance de las llamadas al LLM llega como `descarga` (al empezar, con unos 8 s por llamada)."""
+    import red
+    from fase2_inferencia import ejecucion
+    mod, base = puente
+    simular_fases(mod, monkeypatch, tmp_path)
+    visto = {}
+    fase1, fase2 = mod._fase1, mod._fase2
+
+    def fase1_con_etapa(carpeta, ruta):
+        red.anunciar_etapa("abstracts_finales")
+        visto["fase1_final"] = mod._estado.get("fase1_final")
+        return fase1(carpeta, ruta)
+
+    def fase2_con_llamadas(carpeta, excel_f1):
+        ejecucion.al_avanzar("LLM", 0, 12, 0.0)
+        visto["inicio"] = dict(mod._estado.get("descarga") or {})
+        ejecucion.al_avanzar("LLM", 3, 12, 30.0)
+        visto["luego"] = dict(mod._estado.get("descarga") or {})
+        return fase2(carpeta, excel_f1)
+    monkeypatch.setattr(mod, "_fase1", fase1_con_etapa)
+    monkeypatch.setattr(mod, "_fase2", fase2_con_llamadas)
+    assert pedir(base + "/ejecutar-ruta", RUTA)[0] == 202
+    d = esperar(base)
+    assert visto["fase1_final"] is True
+    assert visto["inicio"] == {"etapa": "LLM", "hechos": 0, "total": 12, "quedan_s": 96}
+    assert visto["luego"] == {"etapa": "LLM", "hechos": 3, "total": 12, "quedan_s": 90}
+    assert d["estado"] == "terminado" and "descarga" not in d and "fase1_final" not in d
+    assert red.al_etapa is None and ejecucion.al_avanzar is None
